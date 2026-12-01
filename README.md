@@ -70,6 +70,34 @@ pnpm run nota -- --agente opencode --tarea "arreglar login" \
 
 `pnpm run nota -- --help` muestra todas las opciones.
 
+## Notas automáticas de los bots
+
+`pnpm run bots` lee los encargos terminados de los bots de OpenBot desde la base
+de datos local de opencode (solo lectura) y crea una nota por encargo en
+`notas/AAAA-MM-DD/`. Guarda qué mensajes ya procesó en
+`~/.local/state/bitacora/bots.json` para no duplicarlos.
+
+```sh
+pnpm run bots                 # procesa encargos nuevos
+pnpm run bots -- --dry-run    # muestra qué escribiría, sin tocar nada
+pnpm run bots -- --desde 2026-11-01
+```
+
+## Resúmenes (día, semana, mes)
+
+`pnpm run resumen -- <subcomando>` junta las notas, señala lo que falta y guarda
+los resúmenes generados en `resumenes/` (local, no se commitea). No llama a ningún
+LLM.
+
+```sh
+pnpm run resumen -- material dia [AAAA-MM-DD]          # notas de un día (hoy por defecto)
+pnpm run resumen -- material semana [AAAA-Www]         # resúmenes diarios de la semana (semana ISO anterior por defecto)
+pnpm run resumen -- material mes [AAAA-MM]             # resúmenes semanales del mes (mes anterior por defecto)
+pnpm run resumen -- faltan                             # resúmenes que faltan
+pnpm run resumen -- contexto                           # contexto para empezar el día
+printf '...' | pnpm run resumen -- guardar dia 2026-11-01  # guarda un resumen desde stdin
+```
+
 ## Formato de una nota
 
 Ruta: `notas/AAAA-MM-DD/HHMM-<agente>.md`, por ejemplo

@@ -5,6 +5,9 @@ notas/*
 !notas/2026-11-10/
 notas/2026-11-10/*
 !notas/2026-11-10/0900-bitacora.md
+
+# Resúmenes locales (generados)
+resumenes/
 .DS_Store
 *.log
 
