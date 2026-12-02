@@ -8,6 +8,9 @@ notas/2026-11-10/*
 
 # Resúmenes locales (generados)
 resumenes/
+
+# Notas archivadas (generadas)
+archivo/
 .DS_Store
 *.log
 
@@ -19,3 +22,6 @@ skills-lock.json
 TODO.md
 # Specs locales de encargos a agentes
 .tasks/
+# Instrucciones locales de agentes (no van al repo)
+AGENTS.md
+CLAUDE.md

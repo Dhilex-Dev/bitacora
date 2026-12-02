@@ -61,8 +61,8 @@ pnpm run test   # ejecuta los tests de test/*.test.mjs con node:test
 ## Conectar a tu agente
 
 Bitácora no habla con ningún agente: lee los archivos que ellos escriben. Para que
-tu agente deje notas, apúntalo a [`AGENTS.md`](./AGENTS.md), que explica dónde y
-cómo escribirlas. Funciona con cualquier agente que pueda ejecutar un comando o
+tu agente deje notas, explícale el formato de esta sección (o pónselo en tu propio
+`AGENTS.md`/`CLAUDE.md`, que no se suben al repo). Funciona con cualquier agente que pueda ejecutar un comando o
 crear un archivo (Claude Code, opencode, Cline…).
 
 La forma más sencilla es el CLI incluido, que crea el archivo con la fecha y la
@@ -73,6 +73,8 @@ pnpm run nota -- --agente opencode --tarea "arreglar login" \
   --proyecto mi-proyecto --hecho "Migré la sesión a cookies" \
   --pendiente "Añadir tests"
 ```
+
+Para marcar un pendiente como hecho desde el CLI, usa el prefijo `[x] `: `--pendiente "[x] tarea hecha"`.
 
 `pnpm run nota -- --help` muestra todas las opciones.
 
@@ -102,6 +104,7 @@ pnpm run resumen -- material mes [AAAA-MM]             # resúmenes semanales de
 pnpm run resumen -- faltan                             # resúmenes que faltan
 pnpm run resumen -- contexto                           # contexto para empezar el día
 printf '...' | pnpm run resumen -- guardar dia 2026-11-01  # guarda un resumen desde stdin
+pnpm run resumen -- archivar [AAAA-MM] [--dry-run]    # archiva notas de un mes ya resumido
 ```
 
 ## Formato de una nota
@@ -166,7 +169,6 @@ scripts/
   index.mjs      genera notas/index.json para el modo estático
 notas/           una carpeta por día, un .md por nota
 docs/            captura del README
-AGENTS.md        instrucciones para los agentes
 ```
 
 ## Licencia

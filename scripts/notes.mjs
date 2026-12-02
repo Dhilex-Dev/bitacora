@@ -11,7 +11,7 @@ const RE_DIA = /^\d{4}-\d{2}-\d{2}$/
 const RE_FECHA = /^\d{4}-\d{2}-\d{2}$/
 const RE_HORA = /^\d{2}:\d{2}$/
 const RE_NOMBRE = /^\d{4}-[a-z0-9-]+(?:-\d+)?\.md$/
-const ESTADOS = new Set(['hecho', 'en-curso', 'bloqueado'])
+export const ESTADOS = new Set(['hecho', 'en-curso', 'bloqueado'])
 
 function esFechaValida(fecha) {
   if (!RE_FECHA.test(fecha)) return false
@@ -80,6 +80,7 @@ function parsearCuerpo(cuerpo, offsetLinea = 0) {
   const secciones = []
   let actual = { titulo: null, bloques: [] }
   let parrafo = []
+  let fence = null // { char: '`' | '~', len: number }
 
   const cerrarParrafo = () => {
     if (parrafo.length) {
@@ -90,6 +91,26 @@ function parsearCuerpo(cuerpo, offsetLinea = 0) {
 
   for (let i = 0; i < lineas.length; i++) {
     const linea = lineas[i]
+
+    const mFence = linea.match(/^\s*(`{3,}|~{3,})(.*)$/)
+    if (fence) {
+      if (mFence) {
+        const marcador = mFence[1]
+        const char = marcador[0]
+        if (char === fence.char && marcador.length >= fence.len && mFence[2].trim() === '') {
+          fence = null
+        }
+      }
+      continue
+    }
+
+    if (mFence) {
+      cerrarParrafo()
+      const marcador = mFence[1]
+      fence = { char: marcador[0], len: marcador.length }
+      continue
+    }
+
     const titulo = linea.match(/^##\s+(.+?)\s*$/)
 
     if (titulo) {

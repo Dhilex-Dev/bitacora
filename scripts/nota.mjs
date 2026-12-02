@@ -2,9 +2,11 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
-import { DIR_NOTAS } from './notes.mjs'
+import { DIR_NOTAS, ESTADOS } from './notes.mjs'
 
-const ESTADOS = new Set(['hecho', 'en-curso', 'bloqueado'])
+function unaLinea(valor) {
+  return String(valor ?? '').replace(/[\r\n]+/g, ' ').trim()
+}
 
 const USO = `Uso:
   pnpm run nota -- --agente <nombre> --tarea "<tarea>" [opciones]
@@ -15,7 +17,7 @@ Opciones:
   --estado <estado>     hecho | en-curso | bloqueado (por defecto: hecho)
   --proyecto <nombre>   Proyecto (opcional)
   --hecho <texto>       Viñeta en "## Hecho" (repetible)
-  --pendiente <texto>   Checkbox en "## Pendiente" (repetible; prefijo "x " = hecho)
+  --pendiente <texto>   Checkbox en "## Pendiente" (repetible; prefijo "[x] " = hecho)
   --notas <texto>       Texto libre en "## Notas"
   --dry-run             Muestra el contenido sin escribir
   --help                Muestra esta ayuda
@@ -57,8 +59,7 @@ function formatear({ fecha, hora, agente, tarea, estado, proyecto, hechos, pendi
   }
   if (pendientes.length) {
     const items = pendientes.map((t) => {
-      if (t.startsWith('x ')) return `- [x] ${t.slice(2)}`
-      if (t.startsWith('X ')) return `- [x] ${t.slice(2)}`
+      if (t.startsWith('[x] ')) return `- [x] ${t.slice(4)}`
       return `- [ ] ${t}`
     })
     secciones.push(['## Pendiente', ...items].join('\n'))
@@ -104,10 +105,10 @@ async function main() {
     return
   }
 
-  const agente = String(values.agente || '').trim().toLowerCase()
-  const tarea = String(values.tarea || '').trim()
-  const estado = String(values.estado || 'hecho').trim().toLowerCase()
-  const proyecto = String(values.proyecto || '').trim()
+  const agente = unaLinea(values.agente || '').toLowerCase()
+  const tarea = unaLinea(values.tarea || '')
+  const estado = unaLinea(values.estado || 'hecho').toLowerCase()
+  const proyecto = unaLinea(values.proyecto || '')
   const notas = String(values.notas || '').trim()
   const hechos = (values.hecho || []).map((s) => String(s).trim()).filter(Boolean)
   const pendientes = (values.pendiente || []).map((s) => String(s).trim()).filter(Boolean)

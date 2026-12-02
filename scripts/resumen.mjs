@@ -1,5 +1,5 @@
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { mkdir, readFile, readdir, rename, rmdir, writeFile } from 'node:fs/promises'
+import { existsSync, writeSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ordenarNotas, parsearNota, RAIZ as RAIZ_DEFECTO } from './notes.mjs'
@@ -21,6 +21,7 @@ const USO = `Uso:
   node scripts/resumen.mjs faltan
   node scripts/resumen.mjs contexto
   node scripts/resumen.mjs guardar <dia|semana|mes> <periodo>
+  node scripts/resumen.mjs archivar [AAAA-MM] [--dry-run]
   node scripts/resumen.mjs --help
 `
 
@@ -643,6 +644,118 @@ async function guardar(tipo, periodo, texto) {
   return ruta
 }
 
+function mesHaceTresMeses(date = new Date()) {
+  const d = new Date(date.getFullYear(), date.getMonth() - 3, 1)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`
+}
+
+function tieneCasillaAbierta(nota) {
+  for (const seccion of nota.secciones || []) {
+    for (const bloque of seccion.bloques || []) {
+      if (bloque.tipo === 'tarea' && !bloque.hecho) return true
+    }
+  }
+  return false
+}
+
+async function archivar(periodo, { dryRun = false } = {}) {
+  if (!esMesValido(periodo)) {
+    const msg = `Mes inválido: ${periodo}. Usa AAAA-MM.\n`
+    try { writeSync(2, msg) } catch { process.stderr.write(msg) }
+    process.exit(1)
+  }
+
+  const rutaResumenMes = rutaResumen('mes', periodo)
+  if (!existsSync(rutaResumenMes)) {
+    throw errorUso(`No existe el resumen mensual: ${rutaResumenMes}`)
+  }
+
+  let dias = []
+  try {
+    dias = (await readdir(DIR_NOTAS, { withFileTypes: true }))
+      .filter((d) => d.isDirectory() && RE_DIA.test(d.name) && d.name.startsWith(periodo))
+      .map((d) => d.name)
+      .sort((a, b) => a.localeCompare(b))
+  } catch {
+    dias = []
+  }
+
+  const candidatos = []
+  for (const dia of dias) {
+    let archivos = []
+    try {
+      archivos = (await readdir(path.join(DIR_NOTAS, dia), { withFileTypes: true }))
+        .filter((f) => f.isFile() && f.name.endsWith('.md'))
+        .map((f) => f.name)
+        .sort((a, b) => a.localeCompare(b))
+    } catch {
+      continue
+    }
+    for (const archivo of archivos) {
+      candidatos.push({ dia, archivo, rutaRel: `notas/${dia}/${archivo}` })
+    }
+  }
+
+  if (candidatos.length === 0) {
+    process.stdout.write(`No hay notas para archivar en ${periodo}.\n`)
+    return
+  }
+
+  let movidas = 0
+  let quedadas = 0
+  const dirsAfectados = new Set()
+
+  for (const c of candidatos) {
+    const abs = path.join(RAIZ, c.rutaRel)
+    let texto
+    try {
+      texto = await readFile(abs, 'utf8')
+    } catch {
+      process.stdout.write(`Se queda: ${c.rutaRel} (no se pudo leer)\n`)
+      quedadas++
+      continue
+    }
+
+    let nota
+    try {
+      nota = parsearNota(texto, c.rutaRel)
+    } catch {
+      process.stdout.write(`Se queda: ${c.rutaRel} (no se pudo parsear)\n`)
+      quedadas++
+      continue
+    }
+
+    if (tieneCasillaAbierta(nota)) {
+      process.stdout.write(`Se queda: ${c.rutaRel} (tiene casillas abiertas)\n`)
+      quedadas++
+      continue
+    }
+
+    const destinoRel = path.join('archivo', periodo, c.dia, c.archivo)
+    const destinoAbs = path.join(RAIZ, destinoRel)
+    if (!dryRun) {
+      await mkdir(path.dirname(destinoAbs), { recursive: true })
+      await rename(abs, destinoAbs)
+      dirsAfectados.add(path.join(DIR_NOTAS, c.dia))
+    }
+    process.stdout.write(`Archivada: ${c.rutaRel} -> ${destinoRel}\n`)
+    movidas++
+  }
+
+  if (!dryRun) {
+    for (const dir of [...dirsAfectados].sort((a, b) => b.localeCompare(a))) {
+      try {
+        const restantes = await readdir(dir)
+        if (restantes.length === 0) await rmdir(dir)
+      } catch {
+        // ignorar
+      }
+    }
+  }
+
+  process.stdout.write(`Total: ${movidas} archivada(s), ${quedadas} se queda(n).\n`)
+}
+
 async function main() {
   const args = process.argv.slice(2)
   if (args.length === 0 || args[0] === '--help' || args[0] === '-h') {
@@ -706,6 +819,14 @@ async function main() {
     return
   }
 
+  if (sub === 'archivar') {
+    const dryRun = args.includes('--dry-run')
+    const posicionales = args.slice(1).filter((a) => a !== '--dry-run')
+    const periodo = posicionales[0] || mesHaceTresMeses()
+    await archivar(periodo, { dryRun })
+    return
+  }
+
   throw errorUso(`Subcomando desconocido: ${sub}`)
 }
 
@@ -713,7 +834,8 @@ const esPrincipal = process.argv[1] && path.resolve(process.argv[1]) === fileURL
 if (esPrincipal) {
   main().catch((err) => {
     const msg = err?.message || String(err)
-    process.stderr.write(msg.endsWith('\n') ? msg : msg + '\n')
-    process.exit(err?.codigo === 1 ? 1 : 1)
+    const salida = msg.endsWith('\n') ? msg : msg + '\n'
+    process.stderr.write(salida)
+    process.exit(1)
   })
 }
