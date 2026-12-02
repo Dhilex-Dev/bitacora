@@ -69,6 +69,7 @@ Reglas del formato:
 pnpm run dev     # servidor en http://127.0.0.1:4321
 pnpm run index   # genera notas/index.json para servidores estáticos
 pnpm run nota    # crea una nota (recomendado; ver --help)
+pnpm run test    # ejecuta los tests de test/*.test.mjs con node:test
 ```
 
 ## Verificación rápida

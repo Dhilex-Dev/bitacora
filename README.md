@@ -38,6 +38,12 @@ pnpm run dev
 Abre <http://127.0.0.1:4321>. El servidor relee las notas en cada carga: una nota
 nueva aparece al recargar la página.
 
+## Tests
+
+```sh
+pnpm run test   # ejecuta los tests de test/*.test.mjs con node:test
+```
+
 ## Tus datos se quedan en tu máquina
 
 - **Sin dependencias**: solo Node y sus módulos estándar.
