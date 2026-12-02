@@ -74,6 +74,8 @@ pnpm run nota -- --agente opencode --tarea "arreglar login" \
   --pendiente "Añadir tests"
 ```
 
+Para marcar un pendiente como hecho desde el CLI, usa el prefijo `[x] `: `--pendiente "[x] tarea hecha"`.
+
 `pnpm run nota -- --help` muestra todas las opciones.
 
 ## Notas automáticas de los bots

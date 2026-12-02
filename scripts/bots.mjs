@@ -7,8 +7,12 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { DIR_NOTAS } from './notes.mjs'
 
-const DB_PATH = path.join(os.homedir(), '.local/share/opencode/opencode.db')
-const STATE_DIR = path.join(os.homedir(), '.local/state/bitacora')
+const DB_PATH = process.env.BITACORA_OPENCODE_DB
+  ? path.resolve(process.env.BITACORA_OPENCODE_DB)
+  : path.join(os.homedir(), '.local/share/opencode/opencode.db')
+const STATE_DIR = process.env.BITACORA_ESTADO_DIR
+  ? path.resolve(process.env.BITACORA_ESTADO_DIR)
+  : path.join(os.homedir(), '.local/state/bitacora')
 const STATE_PATH = path.join(STATE_DIR, 'bots.json')
 const OPENBOT_CLI = '/run/current-system/sw/bin/openbot-cli'
 
@@ -237,8 +241,32 @@ async function guardarEstado(procesados) {
   await rename(tmp, STATE_PATH)
 }
 
+function comprobarEsquema(db) {
+  const requeridas = {
+    session_v2: ['id', 'directory', 'time_created'],
+    session_message: ['id', 'session_id', 'type', 'seq', 'time_created', 'data'],
+    session_part: ['data', 'time_created', 'session_id', 'message_id', 'type'],
+  }
+
+  for (const [tabla, columnas] of Object.entries(requeridas)) {
+    const fila = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(tabla)
+    if (!fila) {
+      throw new Error(`Falta la tabla requerida en la BD de opencode: ${tabla}`)
+    }
+    const info = db.prepare(`PRAGMA table_info(${tabla})`).all()
+    const presentes = new Set(info.map((c) => c.name))
+    for (const col of columnas) {
+      if (!presentes.has(col)) {
+        throw new Error(`Falta la columna requerida en la BD de opencode: ${tabla}.${col}`)
+      }
+    }
+  }
+}
+
 function abrirDb() {
-  return new DatabaseSync(DB_PATH, { readOnly: true })
+  const db = new DatabaseSync(DB_PATH, { readOnly: true })
+  comprobarEsquema(db)
+  return db
 }
 
 function listarSesionesBot(db) {

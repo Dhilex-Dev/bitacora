@@ -13,6 +13,8 @@ pnpm run nota -- --agente opencode --tarea "arreglar login" \
   --proyecto mi-proyecto --hecho "Migré X" --pendiente "Añadir tests"
 ```
 
+Para marcar un pendiente como hecho desde el CLI, usa el prefijo `[x] `: `--pendiente "[x] tarea hecha"`.
+
 También puedes crear el archivo a mano en `notas/AAAA-MM-DD/HHMM-<agente>.md`
 (fecha y hora reales, 24 h sin `:`, agente en minúsculas), p. ej.
 `notas/2026-11-01/1812-opencode.md`.

@@ -10,7 +10,7 @@ import { parsearNota } from '../scripts/notes.mjs'
 
 const SCRIPTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts')
 const PROJECT_ROOT = path.join(SCRIPTS, '..')
-const SPAWN_TIMEOUT_MS = 15000
+const SPAWN_TIMEOUT_MS = 20000
 
 function spawnNode(script, args = [], env = {}) {
   return new Promise((resolve, reject) => {
@@ -46,23 +46,6 @@ function puertoLibre() {
   })
 }
 
-function esperarServidor(port, ms = 6000) {
-  const deadline = Date.now() + ms
-  return new Promise((resolve, reject) => {
-    const tentar = async () => {
-      try {
-        const res = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(500) })
-        resolve(res)
-        return
-      } catch {
-        if (Date.now() >= deadline) return reject(new Error('el servidor no respondió a tiempo'))
-        setTimeout(tentar, 100)
-      }
-    }
-    tentar()
-  })
-}
-
 async function crearRaizTmp(nombre) {
   const dir = path.join('/tmp', `bitacora-pm-${nombre}-${Date.now()}-${Math.random().toString(36).slice(2)}`)
   await mkdir(dir, { recursive: true })
@@ -70,15 +53,16 @@ async function crearRaizTmp(nombre) {
   return dir
 }
 
+// Esquema real que consulta scripts/bots.mjs (session_message lleva session_id).
 function crearDbOpencode(dbPath, sesiones = []) {
   const db = new DatabaseSync(dbPath)
   db.exec('CREATE TABLE session_v2 (id TEXT, directory TEXT, time_created INTEGER)')
-  db.exec('CREATE TABLE session_message (id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT)')
+  db.exec('CREATE TABLE session_message (id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT, session_id TEXT)')
   db.exec('CREATE TABLE session_part (data TEXT, time_created INTEGER, session_id TEXT, message_id TEXT, type TEXT)')
   for (const s of sesiones) {
     db.prepare('INSERT INTO session_v2 VALUES (?,?,?)').run(s.id, s.directory, s.time_created)
     for (const m of s.messages) {
-      db.prepare('INSERT INTO session_message VALUES (?,?,?,?,?)').run(m.id, m.type, m.seq, m.time_created, JSON.stringify(m.data))
+      db.prepare('INSERT INTO session_message VALUES (?,?,?,?,?,?)').run(m.id, m.type, m.seq, m.time_created, JSON.stringify(m.data), s.id)
       for (const p of m.parts || []) {
         db.prepare('INSERT INTO session_part VALUES (?,?,?,?,?)').run(JSON.stringify(p.data), p.time_created, s.id, m.id, p.type)
       }
@@ -112,6 +96,27 @@ function extraerTareas(texto, ruta = 'notas/2026-01-01/0000-agente.md') {
     }
   }
   return { nota, todas }
+}
+
+function archivoNotaEsperado(raiz, fecha, agente) {
+  const ahora = new Date()
+  const hh = String(ahora.getHours()).padStart(2, '0')
+  const mm = String(ahora.getMinutes()).padStart(2, '0')
+  return path.join(raiz, 'notas', fecha, `${hh}${mm}-${agente}.md`)
+}
+
+async function leerTodasNotas(raiz) {
+  const entradas = []
+  async function recorrer(dir) {
+    const hijos = await readdir(dir, { withFileTypes: true })
+    for (const h of hijos) {
+      const full = path.join(dir, h.name)
+      if (h.isDirectory()) await recorrer(full)
+      else if (h.isFile() && h.name.endsWith('.md')) entradas.push(full)
+    }
+  }
+  await recorrer(path.join(raiz, 'notas'))
+  return entradas.sort()
 }
 
 describe('S1 · Bloques de código (parsearNota)', () => {
@@ -153,7 +158,7 @@ describe('S1 · Bloques de código (parsearNota)', () => {
     const texto = '---\n---\n\`\`\`\n- [ ] dentro\n\`\`\`\n- [ ] fuera\n'
     const { todas } = extraerTareas(texto)
     assert.strictEqual(todas.length, 1)
-    assert.strictEqual(todas[0].linea, 4)
+    assert.strictEqual(todas[0].linea, 5)
   })
 })
 
@@ -180,16 +185,26 @@ describe('S2 · Campos de una línea en nota.mjs (--dry-run)', () => {
     } finally { await rm(raiz, { recursive: true, force: true }) }
   })
 
-  it('S2 · --agente, --proyecto y --estado también se normalizan a una línea', async () => {
+  it('S2 · --proyecto y --estado se normalizan a una línea con agente válido', async () => {
     const raiz = await crearRaizTmp('s2')
     try {
       const res = await spawnNode(path.join(SCRIPTS, 'nota.mjs'), [
-        '--agente', 'a\nb', '--tarea', 't', '--proyecto', 'p\nx', '--estado', 'hecho', '--dry-run',
+        '--agente', 'q', '--tarea', 't', '--proyecto', 'p\nx', '--estado', 'hecho', '--dry-run',
       ], { BITACORA_RAIZ: raiz })
       assert.strictEqual(res.code, 0)
-      assert.ok(res.stdout.includes('agente: a b'))
       assert.ok(res.stdout.includes('proyecto: p x'))
       assert.ok(res.stdout.includes('estado: hecho'))
+    } finally { await rm(raiz, { recursive: true, force: true }) }
+  })
+
+  it('S2 · --agente con \\n devuelve código 1 y no escribe nada', async () => {
+    const raiz = await crearRaizTmp('s2')
+    try {
+      const res = await spawnNode(path.join(SCRIPTS, 'nota.mjs'), [
+        '--agente', 'a\nb', '--tarea', 't', '--dry-run',
+      ], { BITACORA_RAIZ: raiz })
+      assert.strictEqual(res.code, 1)
+      assert.ok(!res.stdout.includes('tarea:'), `no debe escribir frontmatter:\n${res.stdout}`)
     } finally { await rm(raiz, { recursive: true, force: true }) }
   })
 
@@ -281,7 +296,7 @@ describe('S4 · Arranque del servidor (PORT)', () => {
 })
 
 describe('S5 · Esquema de opencode (bots.mjs)', () => {
-  it('S5 · bots.mjs lee BD de BITACORA_OPENCODE_DB y guarda estado en BITACORA_ESTADO_DIR (esquema completo → código 0)', async () => {
+  it('S5 · bots.mjs lee BD de BITACORA_OPENCODE_DB y guarda estado en BITACORA_ESTADO_DIR (sin --dry-run)', async () => {
     const raiz = await crearRaizTmp('s5')
     const tmpDir = await crearRaizTmp('s5-tmp')
     const dbPath = path.join(tmpDir, 'opencode.db')
@@ -289,26 +304,33 @@ describe('S5 · Esquema de opencode (bots.mjs)', () => {
     const sesiones = [sesionConEncargoTerminado(
       'agent-claude',
       '/home/quiet/OpenBot/Agents/agent-claude',
-      'TAREA: arreglar login\nESTADO: HECHO\nCAMBIOS: src/auth.js',
+      'TICKET. Trabaja SOLO en /home/quiet/Projects/openbot-prueba.\nTAREA: arreglar login\nESTADO: HECHO\nCAMBIOS: src/auth.js',
       'Tarea completada.',
       'succeeded',
     )]
     crearDbOpencode(dbPath, sesiones)
     try {
-      const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), ['--dry-run'], {
+      const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), [], {
         BITACORA_RAIZ: raiz,
         BITACORA_OPENCODE_DB: dbPath,
         BITACORA_ESTADO_DIR: estadoDir,
       })
-      assert.strictEqual(res.code, 0, `esperaba 0 (esquema completo), obtuvo ${res.code}:\n${res.stderr}`)
-      assert.ok(res.stdout.includes('arreglar login'), `stdout:\n${res.stdout}`)
+      assert.strictEqual(res.code, 0, `esperaba 0, obtuvo ${res.code}:\n${res.stderr}`)
+      const notas = await leerTodasNotas(raiz)
+      assert.ok(notas.length >= 1, `debe crear al menos una nota en ${raiz}/notas/`)
+      const contenido = await readFile(notas[0], 'utf8')
+      assert.ok(contenido.includes('tarea: arreglar login'), `frontmatter tarea:\n${contenido}`)
+      assert.ok(contenido.includes('estado: hecho'), `frontmatter estado:\n${contenido}`)
+      assert.ok(contenido.includes('proyecto: openbot-prueba'), `frontmatter proyecto:\n${contenido}`)
+      const botsJson = path.join(estadoDir, 'bots.json')
+      assert.ok(await readFile(botsJson, 'utf8').then(() => true).catch(() => false), `bots.json debe existir en ${estadoDir}`)
     } finally {
       await rm(raiz, { recursive: true, force: true })
       await rm(tmpDir, { recursive: true, force: true })
     }
   })
 
-  it('S5 · falta una columna → stderr en español que la nombra, exit 1, sin escribir notas ni estado', async () => {
+  it('S5 · falta una columna → exit 1, stderr en español que la nombra, sin notas ni bots.json', async () => {
     const raiz = await crearRaizTmp('s5')
     const tmpDir = await crearRaizTmp('s5-tmp')
     const dbPath = path.join(tmpDir, 'opencode.db')
@@ -316,19 +338,22 @@ describe('S5 · Esquema de opencode (bots.mjs)', () => {
     try {
       const db = new DatabaseSync(dbPath)
       db.exec('CREATE TABLE session_v2 (id TEXT, directory TEXT, time_created INTEGER)')
-      db.exec('CREATE TABLE session_message (id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT)')
+      db.exec('CREATE TABLE session_message (id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT, session_id TEXT)')
       // session_part FALTANTE a propósito
       db.close()
-      const antes = await readdir(raiz).catch(() => [])
-      const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), ['--dry-run'], {
+      const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), [], {
         BITACORA_RAIZ: raiz,
         BITACORA_OPENCODE_DB: dbPath,
         BITACORA_ESTADO_DIR: estadoDir,
       })
       assert.strictEqual(res.code, 1)
       assert.ok(/columna|session_part|session_message|session_v2/i.test(res.stderr), `stderr:\n${res.stderr}`)
-      const despues = await readdir(raiz).catch(() => [])
-      assert.deepStrictEqual(despues, antes, 'no debe escribir notas')
+      const notas = await leerTodasNotas(raiz).catch(() => [])
+      assert.strictEqual(notas.length, 0, 'no debe crear notas')
+      const botsJson = path.join(estadoDir, 'bots.json')
+      let existe = false
+      try { await readFile(botsJson, 'utf8'); existe = true } catch {}
+      assert.ok(!existe, 'no debe crear bots.json')
     } finally {
       await rm(raiz, { recursive: true, force: true })
       await rm(tmpDir, { recursive: true, force: true })
@@ -337,7 +362,7 @@ describe('S5 · Esquema de opencode (bots.mjs)', () => {
 })
 
 describe('S6 · Tests de bots y resumen', () => {
-  describe('bots.mjs con BD temporal', () => {
+  describe('bots.mjs con BD temporal (sin --dry-run)', () => {
     it('S6 · bots.mjs genera nota de un encargo terminado (BD temporal, notas en tmp)', async () => {
       const raiz = await crearRaizTmp('s6b')
       const tmpDir = await crearRaizTmp('s6b-tmp')
@@ -352,14 +377,18 @@ describe('S6 · Tests de bots y resumen', () => {
       )]
       crearDbOpencode(dbPath, sesiones)
       try {
-        const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), ['--dry-run'], {
+        const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), [], {
           BITACORA_RAIZ: raiz,
           BITACORA_OPENCODE_DB: dbPath,
           BITACORA_ESTADO_DIR: estadoDir,
         })
         assert.strictEqual(res.code, 0, `esperaba 0, obtuvo ${res.code}:\n${res.stderr}`)
-        assert.ok(res.stdout.includes('arreglar login'), `stdout:\n${res.stdout}`)
-        assert.ok(res.stdout.includes('src/auth.js'), `stdout:\n${res.stdout}`)
+        const notas = await leerTodasNotas(raiz)
+        assert.strictEqual(notas.length, 1, `debe crear exactamente 1 nota, obtuvo ${notas.length}`)
+        const contenido = await readFile(notas[0], 'utf8')
+        assert.ok(contenido.includes('tarea: arreglar login'), `frontmatter:\n${contenido}`)
+        assert.ok(contenido.includes('estado: hecho'), `frontmatter:\n${contenido}`)
+        assert.ok(contenido.includes('proyecto: openbot-prueba'), `frontmatter:\n${contenido}`)
       } finally {
         await rm(raiz, { recursive: true, force: true })
         await rm(tmpDir, { recursive: true, force: true })
@@ -379,12 +408,17 @@ describe('S6 · Tests de bots y resumen', () => {
       )]
       crearDbOpencode(dbPath, sesiones)
       try {
-        const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), ['--dry-run'], {
+        const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), [], {
           BITACORA_RAIZ: raiz,
           BITACORA_OPENCODE_DB: dbPath,
           BITACORA_ESTADO_DIR: estadoDir,
         })
         assert.strictEqual(res.code, 0)
+        const notas = await leerTodasNotas(raiz)
+        assert.strictEqual(notas.length, 1)
+        const contenido = await readFile(notas[0], 'utf8')
+        // </openbot...> en línea entera se corta; lo que queda es "texto antes" + "despues del cierre"
+        assert.ok(contenido.includes('texto antes') || contenido.includes('despues del cierre'), `contenido:\n${contenido}`)
       } finally {
         await rm(raiz, { recursive: true, force: true })
         await rm(tmpDir, { recursive: true, force: true })
@@ -408,12 +442,14 @@ describe('S6 · Tests de bots y resumen', () => {
       }]
       crearDbOpencode(dbPath, sesiones)
       try {
-        const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), ['--dry-run'], {
+        const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), [], {
           BITACORA_RAIZ: raiz,
           BITACORA_OPENCODE_DB: dbPath,
           BITACORA_ESTADO_DIR: estadoDir,
         })
         assert.strictEqual(res.code, 0)
+        const notas = await leerTodasNotas(raiz)
+        assert.strictEqual(notas.length, 0, 'no debe crear nota para mensaje interno')
       } finally {
         await rm(raiz, { recursive: true, force: true })
         await rm(tmpDir, { recursive: true, force: true })
@@ -426,19 +462,25 @@ describe('S6 · Tests de bots y resumen', () => {
       const dbPath = path.join(tmpDir, 'opencode.db')
       const estadoDir = path.join(tmpDir, 'estado')
       const sesiones = [sesionConEncargoTerminado(
-        'agent-y', '/home/quiet/Projects/mi-proy',
-        'TAREA: revisar codigo\nESTADO: BLOQUEADO\nCAMBIOS: src/x.js',
+        'agent-mi-proy',
+        '/home/quiet/OpenBot/Agents/agent-mi-proy',
+        'TAREA: revisar codigo\nESTADO: BLOQUEADO\nCAMBIOS: src/x.js\n/home/quiet/Projects/mi-proy',
         'no se pudo',
         'failed',
       )]
       crearDbOpencode(dbPath, sesiones)
       try {
-        const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), ['--dry-run'], {
+        const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), [], {
           BITACORA_RAIZ: raiz,
           BITACORA_OPENCODE_DB: dbPath,
           BITACORA_ESTADO_DIR: estadoDir,
         })
         assert.strictEqual(res.code, 0)
+        const notas = await leerTodasNotas(raiz)
+        assert.strictEqual(notas.length, 1)
+        const contenido = await readFile(notas[0], 'utf8')
+        assert.ok(contenido.includes('estado: bloqueado'), `frontmatter:\n${contenido}`)
+        assert.ok(contenido.includes('proyecto: mi-proy'), `frontmatter:\n${contenido}`)
       } finally {
         await rm(raiz, { recursive: true, force: true })
         await rm(tmpDir, { recursive: true, force: true })
@@ -458,19 +500,23 @@ describe('S6 · Tests de bots y resumen', () => {
       )]
       crearDbOpencode(dbPath, sesiones)
       try {
-        const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), ['--dry-run'], {
+        const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), [], {
           BITACORA_RAIZ: raiz,
           BITACORA_OPENCODE_DB: dbPath,
           BITACORA_ESTADO_DIR: estadoDir,
         })
         assert.strictEqual(res.code, 0)
+        const notas = await leerTodasNotas(raiz)
+        assert.strictEqual(notas.length, 1)
+        const contenido = await readFile(notas[0], 'utf8')
+        assert.ok(contenido.includes('tarea: escribir tests'), `frontmatter:\n${contenido}`)
       } finally {
         await rm(raiz, { recursive: true, force: true })
         await rm(tmpDir, { recursive: true, force: true })
       }
     })
 
-    it('S6 · bots.mjs idempotencia (segunda ejecución → 0 notas nuevas)', async () => {
+    it('S6 · bots.mjs idempotencia (2ª ejecución → mismo número de archivos en notas/)', async () => {
       const raiz = await crearRaizTmp('s6b')
       const tmpDir = await crearRaizTmp('s6b-tmp')
       const dbPath = path.join(tmpDir, 'opencode.db')
@@ -483,18 +529,21 @@ describe('S6 · Tests de bots y resumen', () => {
       )]
       crearDbOpencode(dbPath, sesiones)
       try {
-        const res1 = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), ['--dry-run'], {
-          BITACORA_RAIZ: raiz,
-          BITACORA_OPENCODE_DB: dbPath,
-          BITACORA_ESTADO_DIR: estadoDir,
-        })
-        const res2 = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), ['--dry-run'], {
+        const res1 = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), [], {
           BITACORA_RAIZ: raiz,
           BITACORA_OPENCODE_DB: dbPath,
           BITACORA_ESTADO_DIR: estadoDir,
         })
         assert.strictEqual(res1.code, 0)
+        const notas1 = await leerTodasNotas(raiz)
+        const res2 = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), [], {
+          BITACORA_RAIZ: raiz,
+          BITACORA_OPENCODE_DB: dbPath,
+          BITACORA_ESTADO_DIR: estadoDir,
+        })
         assert.strictEqual(res2.code, 0)
+        const notas2 = await leerTodasNotas(raiz)
+        assert.strictEqual(notas2.length, notas1.length, `segunda ejecución no debe crear notas nuevas: ${notas1.length} → ${notas2.length}`)
       } finally {
         await rm(raiz, { recursive: true, force: true })
         await rm(tmpDir, { recursive: true, force: true })

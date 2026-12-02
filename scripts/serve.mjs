@@ -6,8 +6,18 @@ import { DIR_NOTAS, RAIZ, leerNota, listarNotas } from './notes.mjs'
 
 const PROJECT_RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-const PUERTO = Number(process.env.PORT || 4321)
 const HOST = process.env.HOST || '127.0.0.1'
+const PORT_RAW = process.env.PORT
+const PUERTO = PORT_RAW === undefined || PORT_RAW === '' ? 4321 : Number(PORT_RAW)
+
+if (
+  !Number.isInteger(PUERTO) ||
+  PUERTO < 1 ||
+  PUERTO > 65535
+) {
+  process.stderr.write(`Error: PORT inválido: ${PORT_RAW}. Debe ser un entero entre 1 y 65535.\n`)
+  process.exit(1)
+}
 const RE_RUTA_NOTA = /^\/notas\/\d{4}-\d{2}-\d{2}\/[^/]+\.md$/
 
 const TIPOS = {
@@ -207,6 +217,15 @@ const servidor = createServer(async (req, res) => {
   } catch (error) {
     json(res, 500, { error: error.message })
   }
+})
+
+servidor.on('error', (err) => {
+  if (err?.code === 'EADDRINUSE') {
+    process.stderr.write(`Error: el puerto ${PUERTO} ya está en uso.\n`)
+  } else {
+    process.stderr.write(`Error al iniciar el servidor en el puerto ${PUERTO}: ${err?.message || err}\n`)
+  }
+  process.exit(1)
 })
 
 servidor.listen(PUERTO, HOST, () => {
