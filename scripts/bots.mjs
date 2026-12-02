@@ -109,9 +109,19 @@ function primeraLineaNoVacia(texto) {
   return ''
 }
 
+// Título de la nota: la línea `TAREA:` si la hay (o la siguiente si va vacía);
+// si no, la primera línea que no sea plantilla ("TICKET.", "Trabaja SOLO en…", "ROL:").
 function limpiarTarea(encargo) {
-  let linea = primeraLineaNoVacia(encargo)
-  linea = linea.replace(/^(TICKET|TAREA)\s*:\s*/i, '').trim()
+  const lineas = String(encargo || '').split(/\r?\n/).map((l) => l.trim())
+  const plantilla = /^(TICKET\b[\s.:—-]*$|TICKET\.?\s+Trabaja SOLO\b|Trabaja SOLO\b|ROL\s*:)/i
+  let linea = ''
+  const iTarea = lineas.findIndex((l) => /^TAREA\b[^:]{0,40}:/i.test(l))
+  if (iTarea >= 0) {
+    linea = lineas[iTarea].replace(/^TAREA\b[^:]{0,40}:\s*/i, '')
+    if (!linea) linea = (lineas.slice(iTarea + 1).find(Boolean) || '').replace(/^[-*]\s+/, '')
+  }
+  if (!linea) linea = lineas.find((l) => l && !plantilla.test(l)) || primeraLineaNoVacia(encargo)
+  linea = linea.replace(/^(TICKET|TAREA)\s*[:.—-]\s*/i, '').trim()
   linea = linea.replace(/\s+/g, ' ')
   if (linea.length > 100) linea = linea.slice(0, 100)
   return linea
@@ -151,7 +161,7 @@ function extraerSeccion(texto, nombre) {
 function extraerEstado(respuesta, outcome) {
   if (String(outcome) !== 'succeeded') return 'bloqueado'
   const m = String(respuesta || '').match(/^\s*ESTADO\s*:\s*(.+)$/im)
-  if (!m) return 'en-curso'
+  if (!m) return 'hecho'
   const val = m[1].trim().toUpperCase()
   if (val.startsWith('HECHO')) return 'hecho'
   if (val.startsWith('BLOQUEADO')) return 'bloqueado'

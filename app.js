@@ -29,6 +29,7 @@ const el = {
   filtro: document.getElementById('filtro-agente'),
   filtroProyecto: document.getElementById('filtro-proyecto'),
   copiarResumen: document.getElementById('copiar-resumen'),
+  recargar: document.getElementById('recargar'),
   mensaje: document.getElementById('mensaje-corto'),
   pestanas: [...document.querySelectorAll('.pestanas button')],
   vista: document.getElementById('vista'),
@@ -161,6 +162,34 @@ async function cargar() {
   }
 
   throw ultimoError || new Error('sin fuente de notas')
+}
+
+async function recargar() {
+  const boton = el.recargar
+  if (boton) {
+    boton.disabled = true
+    boton.classList.add('is-loading')
+    boton.setAttribute('aria-busy', 'true')
+  }
+  const scrollY = window.scrollY
+  try {
+    await cargar()
+  } catch {
+    mostrarMensajeCorto('No se pudieron recargar las notas')
+    return
+  } finally {
+    if (boton) {
+      boton.disabled = false
+      boton.classList.remove('is-loading')
+      boton.removeAttribute('aria-busy')
+    }
+  }
+  poblarAgentes()
+  poblarProyectos()
+  if (el.filtro) el.filtro.value = estado.agente
+  if (el.filtroProyecto) el.filtroProyecto.value = estado.proyecto
+  render()
+  window.scrollTo(0, scrollY)
 }
 
 /* ---------- filtros ---------- */
@@ -844,6 +873,12 @@ if (el.copiarResumen) {
   })
 }
 
+if (el.recargar) {
+  el.recargar.addEventListener('click', () => {
+    void recargar()
+  })
+}
+
 el.vista.addEventListener('change', async (evento) => {
   const check = evento.target.closest('.tarea-check, .pendiente-check')
   if (!check) return
@@ -913,6 +948,11 @@ document.addEventListener('keydown', (evento) => {
   if (evento.key === '/' && !escribiendo) {
     evento.preventDefault()
     el.buscar.focus()
+  }
+
+  if (evento.key === 'r' && !escribiendo && !evento.ctrlKey && !evento.metaKey && !evento.altKey) {
+    evento.preventDefault()
+    void recargar()
   }
 
   if (evento.key === 'Escape' && document.activeElement === el.buscar) {

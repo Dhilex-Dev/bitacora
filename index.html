@@ -63,9 +63,17 @@
       <button type="button" id="toast-deshacer">Deshacer</button>
     </div>
 
+    <button type="button" id="recargar" class="btn-recargar" title="Recargar notas (r)" aria-label="Recargar notas (r)">
+      <svg class="btn-recargar-icono" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M20 5v4h-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="btn-recargar-texto">Recargar</span>
+    </button>
+
     <footer class="pie">
       <span>Las notas son archivos <code>.md</code> en <code>notas/AAAA-MM-DD/</code>.</span>
-      <span class="atajos"><kbd>/</kbd> buscar <kbd>Esc</kbd> limpiar</span>
+      <span class="atajos"><kbd>/</kbd> buscar <kbd>r</kbd> recargar <kbd>Esc</kbd> limpiar</span>
     </footer>
 
     <script type="module" src="app.js"></script>

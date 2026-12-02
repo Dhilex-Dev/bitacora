@@ -909,7 +909,7 @@ select:hover {
 .mensaje-corto {
   position: fixed;
   left: 50%;
-  bottom: 18px;
+  bottom: 76px;
   transform: translateX(-50%) translateY(120%);
   background: var(--superficie);
   color: var(--texto);
@@ -1027,7 +1027,7 @@ select:hover {
     padding: 1px 4px;
   }
   .vista {
-    padding: 20px 14px 64px;
+    padding: 20px 14px 88px;
   }
   .nota {
     padding: 14px 14px;
@@ -1037,12 +1037,80 @@ select:hover {
   }
 }
 
+/* ---------- botón recargar ---------- */
+
+.btn-recargar {
+  position: fixed;
+  right: clamp(16px, 4vw, 32px);
+  bottom: 24px;
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px 0 12px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chip);
+  background: var(--superficie);
+  color: var(--texto);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--texto) 8%, transparent);
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+.btn-recargar:hover {
+  border-color: color-mix(in srgb, var(--acento) 55%, var(--borde));
+  color: var(--acento);
+}
+
+.btn-recargar:active {
+  transform: translateY(1px);
+}
+
+.btn-recargar:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+
+.btn-recargar:disabled,
+.btn-recargar.is-loading {
+  cursor: progress;
+  color: var(--texto-suave);
+  background: var(--superficie-2);
+  border-color: var(--borde);
+}
+
+.btn-recargar-icono {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--acento);
+}
+
+.btn-recargar:disabled .btn-recargar-icono,
+.btn-recargar.is-loading .btn-recargar-icono {
+  color: var(--texto-suave);
+}
+
+.btn-recargar.is-loading .btn-recargar-icono {
+  animation: recargar-girar 0.9s linear infinite;
+  transform-origin: 50% 50%;
+}
+
+@keyframes recargar-girar {
+  to { transform: rotate(360deg); }
+}
+
 /* ---------- toast de deshacer ---------- */
 
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 16px;
+  bottom: 76px;
   display: flex;
   align-items: center;
   gap: 10px;
