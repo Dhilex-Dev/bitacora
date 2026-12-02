@@ -61,8 +61,8 @@ pnpm run test   # ejecuta los tests de test/*.test.mjs con node:test
 ## Conectar a tu agente
 
 Bitácora no habla con ningún agente: lee los archivos que ellos escriben. Para que
-tu agente deje notas, apúntalo a [`AGENTS.md`](./AGENTS.md), que explica dónde y
-cómo escribirlas. Funciona con cualquier agente que pueda ejecutar un comando o
+tu agente deje notas, explícale el formato de esta sección (o pónselo en tu propio
+`AGENTS.md`/`CLAUDE.md`, que no se suben al repo). Funciona con cualquier agente que pueda ejecutar un comando o
 crear un archivo (Claude Code, opencode, Cline…).
 
 La forma más sencilla es el CLI incluido, que crea el archivo con la fecha y la
@@ -169,7 +169,6 @@ scripts/
   index.mjs      genera notas/index.json para el modo estático
 notas/           una carpeta por día, un .md por nota
 docs/            captura del README
-AGENTS.md        instrucciones para los agentes
 ```
 
 ## Licencia
