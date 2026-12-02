@@ -90,7 +90,7 @@ function postSinTipo(port, pathname, cuerpo) {
   })
 }
 
-function solicitudCruda(port, { ruta, metodo = 'POST', cabeceras = {}, cuerpo } = {}) {
+function solicitudCruda(port, { ruta, metodo = 'POST', cabeceras = {}, cuerpo, setHost = true } = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request({
       hostname: '127.0.0.1',
@@ -98,6 +98,7 @@ function solicitudCruda(port, { ruta, metodo = 'POST', cabeceras = {}, cuerpo } 
       path: ruta,
       method: metodo,
       headers: cabeceras,
+      setHost,
     }, (res) => {
       let datos = ''
       res.on('data', (c) => { datos += c })
@@ -231,7 +232,7 @@ describe('Servidor (S1 y S2)', () => {
         const res = await postJson(port, '/api/pendiente', { ruta: RUTA_TMP, linea: 3, hecho: true, texto: 'tarea con ñ y ✔' })
         assert.strictEqual(res.status, 200)
         const contenido = await leerNotaTmp()
-        assert.ok(contenido.includes('- [x] tarea con ñ y ✔'), 'debe marcar la casilla con texto unicode trimeado')
+        assert.ok(contenido.includes('- [x]   tarea con ñ y ✔   \n'), 'solo cambia la casilla; el resto de la línea queda igual')
       } finally { await detener() }
     })
   })
@@ -276,8 +277,10 @@ describe('Servidor (S1 y S2)', () => {
           ruta: '/api/pendiente',
           cabeceras: { 'content-type': 'application/json' },
           cuerpo: JSON.stringify({ ruta: RUTA_TMP, linea: 3, hecho: true, texto: 'x' }),
+          setHost: false, // sin esto Node añade Host válido
         })
-        assert.strictEqual(res.status, 403)
+        // Node rechaza con 400 HTTP/1.1 sin Host antes del handler; nuestro código daría 403
+        assert.ok([400, 403].includes(res.status), `status ${res.status}`)
       } finally { await detener() }
     })
 

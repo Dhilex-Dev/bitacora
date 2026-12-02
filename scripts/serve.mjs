@@ -1,7 +1,10 @@
 import { createServer } from 'node:http'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { readFile, rename, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { DIR_NOTAS, RAIZ, leerNota, listarNotas } from './notes.mjs'
+
+const PROJECT_RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 const PUERTO = Number(process.env.PORT || 4321)
 const HOST = process.env.HOST || '127.0.0.1'
@@ -60,11 +63,20 @@ async function leerCuerpo(req, maxBytes) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
+function hostPermitido(req) {
+  const host = req.headers.host
+  const permitidos = new Set([
+    `127.0.0.1:${PUERTO}`,
+    `localhost:${PUERTO}`,
+    `${HOST}:${PUERTO}`,
+  ])
+  return typeof host === 'string' && permitidos.has(host)
+}
+
 function origenPermitido(req) {
   const origin = req.headers.origin
   if (!origin) return true
-  const esperado = `http://${req.headers.host || `${HOST}:${PUERTO}`}`
-  return origin === esperado
+  return origin === `http://${req.headers.host}`
 }
 
 async function manejarPendiente(req, res) {
@@ -90,7 +102,7 @@ async function manejarPendiente(req, res) {
     return json(res, 400, { error: 'JSON inválido' })
   }
 
-  const { ruta, linea, hecho } = datos || {}
+  const { ruta, linea, hecho, texto } = datos || {}
   if (typeof ruta !== 'string' || !/^notas\/\d{4}-\d{2}-\d{2}\/[^/]+\.md$/.test(ruta)) {
     return json(res, 400, { error: 'ruta inválida' })
   }
@@ -100,39 +112,53 @@ async function manejarPendiente(req, res) {
   if (typeof hecho !== 'boolean') {
     return json(res, 400, { error: 'hecho debe ser booleano' })
   }
+  if (typeof texto !== 'string') {
+    return json(res, 400, { error: 'texto debe ser string' })
+  }
 
   const absoluto = path.resolve(RAIZ, ruta)
   if (!absoluto.startsWith(DIR_NOTAS + path.sep)) {
     return json(res, 400, { error: 'ruta fuera de notas/' })
   }
 
-  let texto
+  let contenido
   try {
-    texto = await readFile(absoluto, 'utf8')
+    contenido = await readFile(absoluto, 'utf8')
   } catch {
     return json(res, 404, { error: 'nota no encontrada' })
   }
 
-  const eol = texto.includes('\r\n') ? '\r\n' : '\n'
-  const lineas = texto.split(/\r?\n/)
+  const eol = contenido.includes('\r\n') ? '\r\n' : '\n'
+  const lineas = contenido.split(/\r?\n/)
   const actual = lineas[linea]
   if (typeof actual !== 'string') {
     return json(res, 409, { error: 'la línea no existe' })
   }
 
-  const m = actual.match(/^(\s*[-*]\s+\[)([ xX])(\]\s+.*)$/)
+  const m = actual.match(/^(\s*[-*]\s+\[)([ xX])(\]\s+)(.*)$/)
   if (!m) {
     return json(res, 409, { error: 'la línea no es un checkbox' })
   }
 
-  lineas[linea] = `${m[1]}${hecho ? 'x' : ' '}${m[3]}`
-  await writeFile(absoluto, lineas.join(eol), 'utf8')
+  if (m[4].trim() !== texto.trim()) {
+    return json(res, 409, { error: 'el texto no coincide' })
+  }
+
+  lineas[linea] = `${m[1]}${hecho ? 'x' : ' '}${m[3]}${m[4]}`
+  const nuevoContenido = lineas.join(eol)
+  const tmp = path.join(path.dirname(absoluto), `.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`)
+  await writeFile(tmp, nuevoContenido, 'utf8')
+  await rename(tmp, absoluto)
 
   const nota = await leerNota(ruta)
   return json(res, 200, { ok: true, nota })
 }
 
 const servidor = createServer(async (req, res) => {
+  if (!hostPermitido(req)) {
+    return json(res, 403, { error: 'Host no permitido' })
+  }
+
   let pathname
   try {
     pathname = decodeURIComponent(new URL(req.url, `http://${req.headers.host || 'localhost'}`).pathname)
@@ -166,8 +192,10 @@ const servidor = createServer(async (req, res) => {
       return json(res, 404, { error: 'no encontrado', ruta: pathname })
     }
 
-    const absoluto = path.resolve(RAIZ, `.${relativo}`)
-    if (!absoluto.startsWith(RAIZ + path.sep) && absoluto !== path.join(RAIZ, 'index.html')) {
+    const esNota = pathname === '/notas/index.json' || RE_RUTA_NOTA.test(pathname)
+    const raizBase = esNota ? RAIZ : PROJECT_RAIZ
+    const absoluto = path.resolve(raizBase, `.${relativo}`)
+    if (!absoluto.startsWith(raizBase + path.sep) && absoluto !== path.join(raizBase, 'index.html')) {
       return json(res, 403, { error: 'fuera del proyecto' })
     }
 
