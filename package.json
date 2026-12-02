@@ -17,6 +17,7 @@
     "index": "node scripts/index.mjs",
     "nota": "node scripts/nota.mjs",
     "bots": "node scripts/bots.mjs",
-    "resumen": "node scripts/resumen.mjs"
+    "resumen": "node scripts/resumen.mjs",
+    "test": "node --test"
   }
 }

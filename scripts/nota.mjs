@@ -2,10 +2,8 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
-import { fileURLToPath } from 'node:url'
+import { DIR_NOTAS } from './notes.mjs'
 
-const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const DIR_NOTAS = path.join(RAIZ, 'notas')
 const ESTADOS = new Set(['hecho', 'en-curso', 'bloqueado'])
 
 const USO = `Uso:
