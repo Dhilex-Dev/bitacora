@@ -22,3 +22,6 @@ skills-lock.json
 TODO.md
 # Specs locales de encargos a agentes
 .tasks/
+# Instrucciones locales de agentes (no van al repo)
+AGENTS.md
+CLAUDE.md
