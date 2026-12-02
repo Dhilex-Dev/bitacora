@@ -17,3 +17,5 @@ resumenes/
 skills-lock.json
 # Tareas locales de sesiones de agentes
 TODO.md
+# Specs locales de encargos a agentes
+.tasks/
