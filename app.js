@@ -641,6 +641,7 @@ function mostrarToast(texto, { ruta, linea, deshacer }) {
 async function aplicarCambioPendiente(ruta, linea, marcarHecho, desdeVista) {
   if (estado.modoEstatico || estado.apiPendienteOk === false) return
 
+  const texto = checkTextoDe(ruta, linea) ?? ''
   const previo = JSON.parse(JSON.stringify(estado.notas))
   for (const nota of estado.notas) {
     if (nota.ruta !== ruta) continue
@@ -679,7 +680,7 @@ async function aplicarCambioPendiente(ruta, linea, marcarHecho, desdeVista) {
     const res = await fetch('/api/pendiente', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ruta, linea, hecho: marcarHecho }),
+      body: JSON.stringify({ ruta, linea, hecho: marcarHecho, texto }),
     })
     if (res.status === 404 || res.status === 405) {
       estado.apiPendienteOk = false

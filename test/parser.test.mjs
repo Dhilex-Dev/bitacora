@@ -5,7 +5,8 @@ import { describe, it } from 'node:test'
 // actual aún no lo hace (usa siempre la raíz del repo), por lo que estos dos
 // tests quedan en rojo hasta que se implemente S0.
 process.env.BITACORA_RAIZ = '/tmp/bitacora-tests-raiz'
-import { parsearNota, RAIZ, DIR_NOTAS } from '../scripts/notes.mjs'
+// import dinámico: un import estático se evaluaría antes de fijar la variable
+const { parsearNota, RAIZ, DIR_NOTAS } = await import('../scripts/notes.mjs')
 
 describe('S0 · Raíz configurable', () => {
   it('S0 · RAIZ respeta BITACORA_RAIZ', () => {

@@ -2,7 +2,9 @@ import { readdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
-export const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+export const RAIZ = process.env.BITACORA_RAIZ
+  ? path.resolve(process.env.BITACORA_RAIZ)
+  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const DIR_NOTAS = path.join(RAIZ, 'notas')
 
 const RE_DIA = /^\d{4}-\d{2}-\d{2}$/
@@ -25,15 +27,24 @@ function separarFrontmatter(texto) {
     return { datos: {}, cuerpo: normalizado, tieneFrontmatter: false, lineasFrontmatter: 0 }
   }
 
-  const fin = normalizado.indexOf('\n---', 4)
+  // El cierre debe ser una línea exactamente `---`.
+  const reCierre = /\n---(?=\n|$)/g
+  reCierre.lastIndex = 3
+  let fin = -1
+  let m
+  while ((m = reCierre.exec(normalizado)) !== null) {
+    fin = m.index
+    break
+  }
+
   if (fin === -1) {
     return { datos: {}, cuerpo: normalizado, tieneFrontmatter: false, lineasFrontmatter: 0 }
   }
 
   const cabecera = normalizado.slice(4, fin)
-  const resto = normalizado.slice(fin + 4)
-  // El cierre `\n---` ocupa una línea; consumimos un salto tras él si existe.
-  const cuerpo = resto.replace(/^\n/, '')
+  const resto = normalizado.slice(fin + 4) // salta "\n---"
+  // Consumimos un salto tras el cierre si existe.
+  const cuerpo = resto.startsWith('\n') ? resto.slice(1) : resto
   const datos = {}
 
   for (const linea of cabecera.split('\n')) {
