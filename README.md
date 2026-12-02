@@ -104,6 +104,7 @@ pnpm run resumen -- material mes [AAAA-MM]             # resúmenes semanales de
 pnpm run resumen -- faltan                             # resúmenes que faltan
 pnpm run resumen -- contexto                           # contexto para empezar el día
 printf '...' | pnpm run resumen -- guardar dia 2026-11-01  # guarda un resumen desde stdin
+pnpm run resumen -- archivar [AAAA-MM] [--dry-run]    # archiva notas de un mes ya resumido
 ```
 
 ## Formato de una nota

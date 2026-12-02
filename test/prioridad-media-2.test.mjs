@@ -25,10 +25,10 @@ function spawnNode(script, args = [], env = {}) {
   proc.stdout.on('data', (c) => { stdout += c })
   proc.stderr.on('data', (c) => { stderr += c })
   const exitCode = new Promise((resolve) => {
-    proc.on('close', (code) => resolve(code ?? null))
-    setTimeout(() => resolve(null), SPAWN_TIMEOUT_MS)
+    proc.on('close', (code) => resolve({ code: code ?? null, stdout, stderr }))
+    setTimeout(() => resolve({ code: null, stdout, stderr }), SPAWN_TIMEOUT_MS)
   })
-  return { proc, stdout, stderr, exitCode }
+  return { proc, exitCode }
 }
 
 function puertoLibre() {
@@ -64,6 +64,7 @@ async function crearRaizTmp(nombre) {
   const dir = path.join('/tmp', `bitacora-pm2-${nombre}-${Date.now()}-${Math.random().toString(36).slice(2)}`)
   await mkdir(dir, { recursive: true })
   await mkdir(path.join(dir, 'notas'), { recursive: true })
+  await mkdir(path.join(dir, 'archivo'), { recursive: true })
   await mkdir(path.join(dir, 'resumenes', 'meses'), { recursive: true })
   return dir
 }
@@ -88,13 +89,14 @@ async function listarNotasRecursivo(raiz) {
     }
   }
   await recorrer(path.join(raiz, 'notas'))
+  await recorrer(path.join(raiz, 'archivo'))
   return entradas.sort()
 }
 
 function cabecerasEsperadas(res) {
-  assert.strictEqual(res.headers['content-security-policy'], CSP_ESPERADA, `CSP:\n${res.headers['content-security-policy']}`)
-  assert.strictEqual(res.headers['x-content-type-options'], 'nosniff')
-  assert.strictEqual(res.headers['referrer-policy'], 'no-referrer')
+  assert.strictEqual(res.headers.get('content-security-policy'), CSP_ESPERADA, `CSP:\n${res.headers.get('content-security-policy')}`)
+  assert.strictEqual(res.headers.get('x-content-type-options'), 'nosniff')
+  assert.strictEqual(res.headers.get('referrer-policy'), 'no-referrer')
 }
 
 describe('S7 · Cabeceras de seguridad', () => {
@@ -204,9 +206,9 @@ describe('S8 · Archivar notas', () => {
     const raiz = await crearRaizTmp('s8')
     try {
       const res = await spawnNode(path.join(SCRIPTS, 'resumen.mjs'), ['archivar', 'no-es-un-mes'], { BITACORA_RAIZ: raiz })
-      const code = await res.exitCode
+      const { code, stderr, stdout } = await res.exitCode
       assert.strictEqual(code, 1)
-      assert.ok(res.stderr.length > 0, `stderr vacío:\n${res.stdout}`)
+      assert.ok(stderr.length > 0, `stderr vacío:\n${stdout}`)
     } finally { await rm(raiz, { recursive: true, force: true }) }
   })
 
@@ -216,7 +218,7 @@ describe('S8 · Archivar notas', () => {
     try {
       const antes = await listarNotasRecursivo(raiz)
       const res = await spawnNode(path.join(SCRIPTS, 'resumen.mjs'), ['archivar', '2026-09'], { BITACORA_RAIZ: raiz })
-      const code = await res.exitCode
+      const { code } = await res.exitCode
       assert.strictEqual(code, 1)
       const despues = await listarNotasRecursivo(raiz)
       assert.deepStrictEqual(despues, antes, 'no debe mover nada sin resumen mensual')
@@ -229,7 +231,7 @@ describe('S8 · Archivar notas', () => {
     try {
       const antes = await listarNotasRecursivo(raiz)
       const res = await spawnNode(path.join(SCRIPTS, 'resumen.mjs'), ['archivar', '2026-09'], { BITACORA_RAIZ: raiz })
-      const code = await res.exitCode
+      const { code } = await res.exitCode
       assert.strictEqual(code, 0)
       const despues = await listarNotasRecursivo(raiz)
       assert.deepStrictEqual(despues, antes, 'no debe mover nada si no hay notas')
@@ -243,8 +245,8 @@ describe('S8 · Archivar notas', () => {
     await escribirNotaTmp(raiz, 'notas/2026-09-02/1100-agente.md', '---\nfecha: 2026-09-02\n---\n## Hecho\n- tarea normal\n')
     try {
       const res = await spawnNode(path.join(SCRIPTS, 'resumen.mjs'), ['archivar', '2026-09'], { BITACORA_RAIZ: raiz })
-      const code = await res.exitCode
-      assert.strictEqual(code, 0, `esperaba 0, obtuvo ${code}:\n${res.stderr}`)
+      const { code, stderr } = await res.exitCode
+      assert.strictEqual(code, 0, `esperaba 0, obtuvo ${code}:\n${stderr}`)
 
       const notas = await listarNotasRecursivo(raiz)
       const archivadas = notas.filter((n) => n.includes('/archivo/2026-09/'))
@@ -269,7 +271,7 @@ describe('S8 · Archivar notas', () => {
     try {
       const antes = await listarNotasRecursivo(raiz)
       const res = await spawnNode(path.join(SCRIPTS, 'resumen.mjs'), ['archivar', '2026-09'], { BITACORA_RAIZ: raiz })
-      const code = await res.exitCode
+      const { code } = await res.exitCode
       assert.strictEqual(code, 0)
       const despues = await listarNotasRecursivo(raiz)
       assert.deepStrictEqual(despues, antes, 'la nota con casilla abierta debe quedarse en su sitio')
@@ -282,7 +284,7 @@ describe('S8 · Archivar notas', () => {
     await escribirNotaTmp(raiz, 'notas/2026-09-01/1000-agente.md', '---\nfecha: 2026-09-01\n---\n\`\`\`\n- [ ] esto está dentro de un fence, no cuenta\n\`\`\`\n- [x] tarea hecha\n')
     try {
       const res = await spawnNode(path.join(SCRIPTS, 'resumen.mjs'), ['archivar', '2026-09'], { BITACORA_RAIZ: raiz })
-      const code = await res.exitCode
+      const { code } = await res.exitCode
       assert.strictEqual(code, 0)
       const despues = await listarNotasRecursivo(raiz)
       const archivadas = despues.filter((n) => n.includes('/archivo/2026-09/'))
@@ -297,7 +299,7 @@ describe('S8 · Archivar notas', () => {
     try {
       const antes = await listarNotasRecursivo(raiz)
       const res = await spawnNode(path.join(SCRIPTS, 'resumen.mjs'), ['archivar', '2026-09', '--dry-run'], { BITACORA_RAIZ: raiz })
-      const code = await res.exitCode
+      const { code } = await res.exitCode
       assert.strictEqual(code, 0)
       const despues = await listarNotasRecursivo(raiz)
       assert.deepStrictEqual(despues, antes, '--dry-run no debe mover nada')
@@ -317,7 +319,7 @@ describe('S8 · Archivar notas', () => {
       const idsAntes = datosAntes.notas.map((n) => n.id)
 
       const res = await spawnNode(path.join(SCRIPTS, 'resumen.mjs'), ['archivar', '2026-09'], { BITACORA_RAIZ: raiz })
-      assert.strictEqual(await res.exitCode, 0)
+      assert.strictEqual((await res.exitCode).code, 0)
 
       const resDespues = await fetch(`http://127.0.0.1:${port}/api/notas`)
       const datosDespues = await resDespues.json()

@@ -71,8 +71,20 @@ Reglas del formato:
 pnpm run dev     # servidor en http://127.0.0.1:4321
 pnpm run index   # genera notas/index.json para servidores estáticos
 pnpm run nota    # crea una nota (recomendado; ver --help)
+pnpm run bots    # genera notas desde encargos de bots de OpenBot
+pnpm run resumen # material/faltan/contexto/guardar/archivar de resúmenes
 pnpm run test    # ejecuta los tests de test/*.test.mjs con node:test
 ```
+
+## Notas automáticas de los bots
+
+Los encargos de los bots de OpenBot generan su nota solos con `pnpm run bots` (hay un timer horario que lo ejecuta). Si eres un bot, **no uses además `pnpm run nota`** para ese mismo encargo: duplicaría la nota.
+
+## Resúmenes
+
+En `resumenes/` se guardan resúmenes generados: `resumenes/dias/`, `resumenes/semanas/` y `resumenes/meses/`. Los escribe un agente con la skill `bitacora` (usando `pnpm run resumen -- guardar ...`); `material`, `faltan` y `contexto` preparan el material.
+
+Para archivar notas antiguas de un mes que ya tiene resumen mensual: `pnpm run resumen -- archivar [AAAA-MM] [--dry-run]`. No mueve notas con casillas abiertas.
 
 ## Verificación rápida
 

@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
 import { readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { writeSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DIR_NOTAS, RAIZ, leerNota, listarNotas } from './notes.mjs'
@@ -15,7 +16,7 @@ if (
   PUERTO < 1 ||
   PUERTO > 65535
 ) {
-  process.stderr.write(`Error: PORT inválido: ${PORT_RAW}. Debe ser un entero entre 1 y 65535.\n`)
+  try { writeSync(2, `Error: PORT inválido: ${PORT_RAW}. Debe ser un entero entre 1 y 65535.\n`) } catch {}
   process.exit(1)
 }
 const RE_RUTA_NOTA = /^\/notas\/\d{4}-\d{2}-\d{2}\/[^/]+\.md$/
@@ -28,6 +29,8 @@ const TIPOS = {
   '.md': 'text/markdown; charset=utf-8',
   '.woff2': 'font/woff2',
 }
+
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 
 function json(res, estado, datos) {
   res.writeHead(estado, {
@@ -165,6 +168,10 @@ async function manejarPendiente(req, res) {
 }
 
 const servidor = createServer(async (req, res) => {
+  res.setHeader('Content-Security-Policy', CSP)
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Referrer-Policy', 'no-referrer')
+
   if (!hostPermitido(req)) {
     return json(res, 403, { error: 'Host no permitido' })
   }
@@ -220,11 +227,10 @@ const servidor = createServer(async (req, res) => {
 })
 
 servidor.on('error', (err) => {
-  if (err?.code === 'EADDRINUSE') {
-    process.stderr.write(`Error: el puerto ${PUERTO} ya está en uso.\n`)
-  } else {
-    process.stderr.write(`Error al iniciar el servidor en el puerto ${PUERTO}: ${err?.message || err}\n`)
-  }
+  const msg = err?.code === 'EADDRINUSE'
+    ? `Error: el puerto ${PUERTO} ya está en uso.\n`
+    : `Error al iniciar el servidor en el puerto ${PUERTO}: ${err?.message || err}\n`
+  try { writeSync(2, msg) } catch { process.stderr.write(msg) }
   process.exit(1)
 })
 

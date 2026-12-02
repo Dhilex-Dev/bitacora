@@ -8,6 +8,9 @@ notas/2026-11-10/*
 
 # Resúmenes locales (generados)
 resumenes/
+
+# Notas archivadas (generadas)
+archivo/
 .DS_Store
 *.log
 
