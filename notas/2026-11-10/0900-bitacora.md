@@ -12,7 +12,7 @@ proyecto: bitacora
 
 ## Pendiente
 - [ ] Agente: lee `AGENTS.md` y, al terminar tu próxima sesión, deja tu primera nota con `pnpm run nota`.
-- [ ] Marca esta casilla cuando veas esa nota en la vista Hoy.
+- [x] Marca esta casilla cuando veas esa nota en la vista Hoy.
 
 ## Notas
 Esta nota viene con el repo para que la app no arranque vacía. Cuando ya no
