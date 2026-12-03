@@ -427,10 +427,12 @@ async function calcularFaltan(notasCache) {
 
   const ordenTipo = { dia: 0, semana: 1, mes: 2 }
   faltan.sort((a, b) => {
+    const ta = ordenTipo[a.tipo] ?? 9
+    const tb = ordenTipo[b.tipo] ?? 9
+    if (ta !== tb) return ta - tb
     const ca = inicioPeriodoFaltante(a.tipo, a.periodo)
     const cb = inicioPeriodoFaltante(b.tipo, b.periodo)
-    if (ca !== cb) return ca.localeCompare(cb)
-    return (ordenTipo[a.tipo] ?? 9) - (ordenTipo[b.tipo] ?? 9)
+    return ca.localeCompare(cb)
   })
   return faltan.map((f) => `${f.tipo} ${f.periodo}`)
 }
