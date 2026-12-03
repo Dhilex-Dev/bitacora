@@ -548,6 +548,40 @@ select:hover {
   border-color: color-mix(in srgb, var(--bloqueado) 45%, var(--borde));
 }
 
+.chip-estado {
+  font-size: 0.8rem;
+  font-weight: 500;
+  padding: 0 7px;
+  border-radius: var(--radio-chip);
+  border: 1px solid var(--borde);
+  background: var(--superficie-2);
+  white-space: nowrap;
+}
+.chip-estado.estado-hecho {
+  color: var(--hecho);
+  border-color: color-mix(in srgb, var(--hecho) 45%, var(--borde));
+}
+.chip-estado.estado-en-curso {
+  color: var(--curso);
+  border-color: color-mix(in srgb, var(--curso) 45%, var(--borde));
+}
+.chip-estado.estado-bloqueado {
+  color: var(--bloqueado);
+  border-color: color-mix(in srgb, var(--bloqueado) 45%, var(--borde));
+}
+
+.ver-detalle {
+  margin-top: 4px;
+}
+.ver-detalle summary {
+  cursor: pointer;
+  color: var(--texto-suave);
+  font-size: 0.88rem;
+}
+.ver-detalle .detalle-completo {
+  margin-top: 4px;
+}
+
 .seccion + .seccion {
   margin-top: 14px;
   padding-top: 12px;

@@ -12,9 +12,11 @@ const estado = {
   apiPendienteOk: true,
   // Filas marcadas como hecho que aún se muestran (transición de ~1,5 s) antes de salir de la lista.
   marcasRecientes: [],
+  marcasRecientesEstado: [],
   // Toast de deshacer: { ruta, linea, deshacer } donde deshacer es el valor con el que se llama al API.
   toast: null,
   timerMarca: null,
+  timerMarcaEstado: null,
   timerToast: null,
 }
 
@@ -54,6 +56,19 @@ function capitalizar(texto) {
 
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+function acortarRutas(texto) {
+  return String(texto).replace(/\/home\/[^/\s]+\/Projects\/([^/\s]+)(\/[^\s]*)?/g, (_, proyecto, resto) => `${proyecto}${resto || ''}`)
+}
+
+function recortarHecho(texto) {
+  const t = String(texto)
+  if (t.length <= 160) return null
+  const m = t.match(/^.*?[.!?](?=\s|$)/)
+  let corto = m ? m[0] : t.slice(0, 160)
+  if (corto.length > 160) corto = t.slice(0, 160)
+  return corto
+}
 
 /** Markdown inline mínimo: `code`, **negrita**, *cursiva*, [texto](url). */
 function inline(texto) {
@@ -127,6 +142,24 @@ function completadosDe(nota) {
     }
   }
   return salida
+}
+
+function tieneCasillas(nota) {
+  for (const seccion of nota.secciones || []) {
+    for (const bloque of seccion.bloques || []) {
+      if (bloque.tipo === 'tarea') return true
+    }
+  }
+  return false
+}
+
+function esNotaPendienteEstado(nota) {
+  return nota?.estado === 'en-curso' || nota?.estado === 'bloqueado'
+}
+
+function esNotaCompletadaEstado(nota) {
+  // las notas con casillas ya salen por sus casillas
+  return nota?.estado === 'hecho' && !tieneCasillas(nota)
 }
 
 function textoDeNota(nota) {
@@ -228,7 +261,7 @@ function puedeMarcarPendientes() {
   return true
 }
 
-function bloqueHTML(bloque, nota) {
+function bloqueHTML(bloque, nota, tituloSeccion = '') {
   if (bloque.tipo === 'tarea') {
     const hecho = bloque.hecho ? true : false
     const linea = bloque.linea
@@ -245,8 +278,16 @@ function bloqueHTML(bloque, nota) {
       </label>
     </li>`
   }
-  if (bloque.tipo === 'vineta') return `<li>${inline(bloque.texto)}</li>`
-  return `<li class="texto">${inline(bloque.texto)}</li>`
+  if (bloque.tipo === 'vineta') {
+    const texto = acortarRutas(bloque.texto)
+    const esHecho = String(tituloSeccion || '').trim().toLowerCase() === 'hecho'
+    const corto = esHecho ? recortarHecho(texto) : null
+    if (corto) {
+      return `<li class="vineta-larga"><span class="vineta-resumen">${inline(corto)}</span><details class="ver-detalle"><summary>ver detalle</summary><div class="detalle-completo">${inline(texto)}</div></details></li>`
+    }
+    return `<li>${inline(texto)}</li>`
+  }
+  return `<li class="texto">${inline(acortarRutas(bloque.texto))}</li>`
 }
 
 function notaHTML(nota, { timeline = false } = {}) {
@@ -261,7 +302,7 @@ function notaHTML(nota, { timeline = false } = {}) {
       (s) => `
         <section class="seccion">
           ${s.titulo ? `<h4>${esc(capitalizar(s.titulo))}</h4>` : ''}
-          <ul class="bloques">${s.bloques.map((b) => bloqueHTML(b, nota)).join('')}</ul>
+          <ul class="bloques">${s.bloques.map((b) => bloqueHTML(b, nota, s.titulo)).join('')}</ul>
         </section>`,
     )
     .join('')
@@ -492,6 +533,30 @@ function filaPendienteHTML({ nota, texto, linea, hecho, saliendo }) {
     </li>`
 }
 
+function filaNotaEstadoHTML({ nota, saliendo }) {
+  const anterior = nota.estado
+  const hecho = anterior === 'hecho'
+  const siguiente = hecho ? 'en-curso' : 'hecho'
+  const deshabilitado = estado.modoEstatico || estado.apiPendienteOk === false
+  const title = deshabilitado ? 'Solo lectura (sin endpoint disponible)' : ''
+  const tono = tonoAgente(nota.agente)
+  const partes = [
+    `<span class="origen-parte"><span class="punto" style="background:hsl(${tono} 45% 46%)"></span>${esc(nota.agente || '')}</span>`,
+  ]
+  if (nota.proyecto) partes.push(`<span class="origen-parte">${esc(nota.proyecto)}</span>`)
+  if (nota.hora) partes.push(`<span class="origen-parte">${esc(nota.hora)}</span>`)
+  const estadoClase = `estado-${String(anterior || '').replace(/[^a-z-]/g, '')}`
+  return `
+    <li class="pendiente${hecho ? ' hecho' : ''}${saliendo ? ' saliendo' : ''}" role="button" tabindex="0" data-abrir="${esc(nota.id)}" data-fecha="${esc(nota.fecha)}" aria-label="${esc(nota.tarea || '')}">
+      <span class="toque">
+        <input type="checkbox" class="estado-check" data-ruta="${esc(nota.ruta || '')}" data-anterior="${esc(anterior || '')}" data-siguiente="${esc(siguiente)}" aria-label="${esc(nota.tarea || '')}" ${hecho ? 'checked' : ''} ${deshabilitado ? 'disabled' : ''} ${title ? `title="${esc(title)}"` : ''}>
+      </span>
+      <span class="texto-pendiente">${inline(capitalizar(nota.tarea || '(sin tarea)'))}</span>
+      <span class="origen">${partes.join('')}<span class="origen-parte"><span class="chip-estado ${estadoClase}">${esc(capitalizar(String(anterior || '').replace(/-/g, ' ')))}</span></span></span>
+      <span class="abrir" aria-hidden="true">›</span>
+    </li>`
+}
+
 function listaDiasHTML(filas, { tituloVacio, detalleVacio, unidad }) {
   if (!filas.length) {
     return vacioHTML(tituloVacio, detalleVacio)
@@ -506,7 +571,10 @@ function listaDiasHTML(filas, { tituloVacio, detalleVacio, unidad }) {
   return [...porDia.keys()]
     .sort((a, b) => b.localeCompare(a))
     .map((fecha) => {
-      const items = porDia.get(fecha).map((fila) => filaPendienteHTML(fila)).join('')
+      const items = porDia
+        .get(fecha)
+        .map((fila) => (fila.tipo === 'estado' ? filaNotaEstadoHTML(fila) : filaPendienteHTML(fila)))
+        .join('')
       const n = porDia.get(fecha).length
       return `
         <section class="dia">
@@ -522,11 +590,19 @@ function listaDiasHTML(filas, { tituloVacio, detalleVacio, unidad }) {
 
 function renderPendientes(notas) {
   estado.marcasRecientes = estado.marcasRecientes.filter((m) => Date.now() - m.t < 1500)
+  estado.marcasRecientesEstado = (estado.marcasRecientesEstado || []).filter((m) => Date.now() - m.t < 1500)
 
   const filas = filasDeTareas(notas, false)
+  for (const nota of notas) {
+    if (esNotaPendienteEstado(nota)) filas.push({ tipo: 'estado', nota, saliendo: false })
+  }
   for (const m of estado.marcasRecientes) {
     const nota = estado.notas.find((n) => n.ruta === m.ruta) || m
     filas.push({ nota, texto: m.texto, linea: m.linea, hecho: true, saliendo: true })
+  }
+  for (const m of estado.marcasRecientesEstado || []) {
+    const nota = estado.notas.find((n) => n.ruta === m.ruta)
+    if (nota) filas.push({ tipo: 'estado', nota: { ...nota, estado: 'hecho' }, saliendo: true })
   }
 
   if (!filas.length) {
@@ -541,6 +617,9 @@ function renderPendientes(notas) {
 
 function renderCompletados(notas) {
   const filas = filasDeTareas(notas, true)
+  for (const nota of notas) {
+    if (esNotaCompletadaEstado(nota)) filas.push({ tipo: 'estado', nota, saliendo: false })
+  }
 
   if (!filas.length) {
     if (estado.q) {
@@ -554,9 +633,12 @@ function renderCompletados(notas) {
 
 function render() {
   const filtradas = notasFiltradas()
-  const todosLosPendientes = estado.notas.reduce((n, nota) => n + pendientesDe(nota).length, 0)
+  const todosLosPendientes = estado.notas.reduce(
+    (n, nota) => n + pendientesDe(nota).length + (esNotaPendienteEstado(nota) ? 1 : 0),
+    0,
+  )
   const todosLosCompletados = estado.notas.reduce(
-    (n, nota) => n + completadosDe(nota).length,
+    (n, nota) => n + completadosDe(nota).length + (esNotaCompletadaEstado(nota) ? 1 : 0),
     0,
   )
 
@@ -630,7 +712,7 @@ function render() {
 }
 
 /** Muestra el toast de deshacer abajo, visible ~6 s. */
-function mostrarToast(texto, { ruta, linea, deshacer }) {
+function mostrarToast(texto, datos) {
   const toast = document.getElementById('toast')
   const textoEl = document.getElementById('toast-texto')
   const btn = document.getElementById('toast-deshacer')
@@ -641,19 +723,23 @@ function mostrarToast(texto, { ruta, linea, deshacer }) {
     estado.timerToast = null
   }
   textoEl.textContent = texto
-  estado.toast = { ruta, linea, deshacer }
+  estado.toast = { ...datos }
   toast.classList.add('visible')
 
   btn.onclick = async () => {
     if (!estado.toast) return
-    const { ruta: r, linea: l, deshacer: h } = estado.toast
+    const t = estado.toast
     estado.toast = null
     toast.classList.remove('visible')
     if (estado.timerToast) {
       clearTimeout(estado.timerToast)
       estado.timerToast = null
     }
-    await aplicarCambioPendiente(r, l, h, true)
+    if (t.tipo === 'estado') {
+      await aplicarCambioEstado(t.ruta, t.estado, t.anterior, true)
+    } else {
+      await aplicarCambioPendiente(t.ruta, t.linea, t.deshacer, true)
+    }
   }
 
   estado.timerToast = setTimeout(() => {
@@ -741,6 +827,67 @@ async function aplicarCambioPendiente(ruta, linea, marcarHecho, desdeVista) {
     estado.marcasRecientes = estado.marcasRecientes.filter((m) => !(m.ruta === ruta && m.linea === linea))
     render()
     mostrarMensajeCorto('No se pudo actualizar el pendiente')
+  }
+}
+
+async function aplicarCambioEstado(ruta, nuevo, anterior, desdeVista) {
+  if (estado.modoEstatico || estado.apiPendienteOk === false) return
+
+  const previo = JSON.parse(JSON.stringify(estado.notas))
+  const nota = estado.notas.find((n) => n.ruta === ruta)
+  if (!nota) return
+  nota.estado = nuevo
+  render()
+
+  if (desdeVista && nuevo === 'hecho') {
+    estado.marcasRecientesEstado = (estado.marcasRecientesEstado || []).filter((m) => Date.now() - m.t < 1500)
+    estado.marcasRecientesEstado.push({ ruta, t: Date.now() })
+    mostrarToast('Nota marcada como hecha', { tipo: 'estado', ruta, estado: anterior, anterior: nuevo })
+    if (estado.timerMarcaEstado) clearTimeout(estado.timerMarcaEstado)
+    estado.timerMarcaEstado = setTimeout(() => {
+      estado.marcasRecientesEstado = (estado.marcasRecientesEstado || []).filter((m) => Date.now() - m.t < 1500)
+      render()
+    }, 1500)
+  } else if (desdeVista && anterior === 'hecho' && nuevo === 'en-curso') {
+    mostrarToast('Nota devuelta a en curso', { tipo: 'estado', ruta, estado: 'hecho', anterior: 'en-curso' })
+  }
+
+  try {
+    const res = await fetch('/api/estado', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ruta, estado: nuevo, anterior }),
+    })
+    if (res.status === 404 || res.status === 405) {
+      estado.apiPendienteOk = false
+      estado.notas = previo
+      render()
+      mostrarMensajeCorto('Solo lectura: sin endpoint para cambiar estado')
+      return
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.error || `HTTP ${res.status}`)
+    }
+    const datos = await res.json().catch(() => ({}))
+    if (datos && datos.nota) {
+      const idx = estado.notas.findIndex((n) => n.ruta === ruta || n.id === datos.nota.id)
+      if (idx >= 0) {
+        estado.notas[idx] = datos.nota
+      } else {
+        estado.notas.push(datos.nota)
+        estado.notas.sort(ordenarNotas)
+      }
+      poblarAgentes()
+      poblarProyectos()
+      render()
+      return
+    }
+  } catch (error) {
+    estado.notas = previo
+    estado.marcasRecientesEstado = (estado.marcasRecientesEstado || []).filter((m) => m.ruta !== ruta)
+    render()
+    mostrarMensajeCorto('No se pudo actualizar el estado')
   }
 }
 
@@ -881,6 +1028,25 @@ if (el.recargar) {
 }
 
 el.vista.addEventListener('change', async (evento) => {
+  const checkEstado = evento.target.closest('.estado-check')
+  if (checkEstado) {
+    if (checkEstado.disabled) return
+    if (estado.modoEstatico || estado.apiPendienteOk === false) {
+      checkEstado.checked = !checkEstado.checked
+      return
+    }
+    const ruta = checkEstado.dataset.ruta
+    const anterior = checkEstado.dataset.anterior
+    const siguiente = checkEstado.dataset.siguiente
+    if (!ruta || !anterior || !siguiente) {
+      checkEstado.checked = !checkEstado.checked
+      return
+    }
+    const desdeVista = checkEstado.closest('.pendiente') !== null
+    await aplicarCambioEstado(ruta, siguiente, anterior, desdeVista)
+    return
+  }
+
   const check = evento.target.closest('.tarea-check, .pendiente-check')
   if (!check) return
   if (check.disabled) return

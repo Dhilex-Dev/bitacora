@@ -167,6 +167,92 @@ async function manejarPendiente(req, res) {
   return json(res, 200, { ok: true, nota })
 }
 
+async function manejarEstado(req, res) {
+  const ct = String(req.headers['content-type'] || '').toLowerCase()
+  if (!ct.includes('application/json')) {
+    return json(res, 415, { error: 'content-type debe ser application/json' })
+  }
+  if (!origenPermitido(req)) {
+    return json(res, 403, { error: 'origen no permitido' })
+  }
+
+  let cuerpo
+  try {
+    cuerpo = await leerCuerpo(req, 10 * 1024)
+  } catch (err) {
+    return json(res, err.status || 400, { error: err.message })
+  }
+
+  let datos
+  try {
+    datos = JSON.parse(cuerpo || '{}')
+  } catch {
+    return json(res, 400, { error: 'JSON inválido' })
+  }
+
+  const { ruta, estado, anterior } = datos || {}
+  const estadosValidos = new Set(['hecho', 'en-curso', 'bloqueado'])
+  if (typeof ruta !== 'string' || !/^notas\/\d{4}-\d{2}-\d{2}\/[^/]+\.md$/.test(ruta)) {
+    return json(res, 400, { error: 'ruta inválida' })
+  }
+  if (typeof estado !== 'string' || !estadosValidos.has(estado)) {
+    return json(res, 400, { error: 'estado inválido' })
+  }
+  if (typeof anterior !== 'string' || !estadosValidos.has(anterior)) {
+    return json(res, 400, { error: 'anterior inválido' })
+  }
+
+  const absoluto = path.resolve(RAIZ, ruta)
+  if (!absoluto.startsWith(DIR_NOTAS + path.sep)) {
+    return json(res, 400, { error: 'ruta fuera de notas/' })
+  }
+
+  let contenido
+  try {
+    contenido = await readFile(absoluto, 'utf8')
+  } catch {
+    return json(res, 404, { error: 'nota no encontrada' })
+  }
+
+  const eol = contenido.includes('\r\n') ? '\r\n' : '\n'
+  const lineas = contenido.split(/\r?\n/)
+
+  if (lineas[0] !== '---') {
+    return json(res, 409, { error: 'la nota no tiene frontmatter' })
+  }
+  let finFrontmatter = -1
+  for (let i = 1; i < lineas.length; i++) {
+    if (lineas[i] === '---') { finFrontmatter = i; break }
+  }
+  if (finFrontmatter === -1) {
+    return json(res, 409, { error: 'la nota no tiene frontmatter' })
+  }
+
+  let indiceEstado = -1
+  let valorActual = null
+  for (let i = 1; i < finFrontmatter; i++) {
+    const m = lineas[i].match(/^estado:\s*(.*)$/)
+    if (m) {
+      indiceEstado = i
+      valorActual = m[1].trim()
+      break
+    }
+  }
+
+  if (indiceEstado === -1 || valorActual !== anterior) {
+    return json(res, 409, { error: 'el estado no coincide' })
+  }
+
+  lineas[indiceEstado] = `estado: ${estado}`
+  const nuevoContenido = lineas.join(eol)
+  const tmp = path.join(path.dirname(absoluto), `.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`)
+  await writeFile(tmp, nuevoContenido, 'utf8')
+  await rename(tmp, absoluto)
+
+  const nota = await leerNota(ruta)
+  return json(res, 200, { ok: true, nota })
+}
+
 const servidor = createServer(async (req, res) => {
   res.setHeader('Content-Security-Policy', CSP)
   res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -186,6 +272,7 @@ const servidor = createServer(async (req, res) => {
   try {
     if (req.method === 'POST') {
       if (pathname === '/api/pendiente') return await manejarPendiente(req, res)
+      if (pathname === '/api/estado') return await manejarEstado(req, res)
       return json(res, 405, { error: 'método no permitido' })
     }
 
