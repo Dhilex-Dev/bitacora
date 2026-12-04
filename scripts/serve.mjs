@@ -55,7 +55,7 @@ async function servirArchivo(res, absoluto) {
 
 function rutaEstaticaPermitida(pathname) {
   if (pathname === '/' || pathname === '/index.html') return true
-  if (pathname === '/styles.css' || pathname === '/app.js') return true
+  if (pathname === '/styles.css' || pathname === '/app.js' || pathname === '/inline.js') return true
   if (pathname === '/notas/index.json') return true
   if (/^\/fonts\/[^/]+\.woff2$/.test(pathname)) return true
   return RE_RUTA_NOTA.test(pathname)
