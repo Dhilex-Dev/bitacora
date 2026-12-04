@@ -80,16 +80,20 @@ Para marcar un pendiente como hecho desde el CLI, usa el prefijo `[x] `: `--pend
 
 ## Notas automáticas de los bots
 
-`pnpm run bots` lee los encargos terminados de los bots de OpenBot desde la base
-de datos local de opencode (solo lectura) y crea una nota por encargo en
-`notas/AAAA-MM-DD/`. Guarda qué mensajes ya procesó en
-`~/.local/state/bitacora/bots.json` para no duplicarlos.
+`pnpm run bots` lee los encargos terminados de los bots desde la base de datos
+local de OpenBot (`~/.config/OpenBot/openbot.db`, solo lectura) y crea una nota
+por encargo en `notas/AAAA-MM-DD/`. Si esa BD no existe, usa la de opencode
+(`~/.local/share/opencode/opencode.db`) como compatibilidad. Guarda qué mensajes
+ya procesó en `~/.local/state/bitacora/bots.json` para no duplicarlos.
 
 ```sh
 pnpm run bots                 # procesa encargos nuevos
 pnpm run bots -- --dry-run    # muestra qué escribiría, sin tocar nada
 pnpm run bots -- --desde 2026-11-01
 ```
+
+Variables opcionales: `BITACORA_OPENBOT_DB` o `BITACORA_OPENCODE_DB` para elegir la
+BD, y `BITACORA_ESTADO_DIR` para el directorio del estado.
 
 ## Resúmenes (día, semana, mes)
 
