@@ -186,3 +186,77 @@ describe('scripts/rutas.mjs · S5 — XDG vacía o relativa se ignora en toda pl
     assert.strictEqual(r.estadoDir, linuxEsperado().estadoDir)
   })
 })
+
+describe('scripts/rutas.mjs · huecos de la revisión de la fase 1 (REV-3)', () => {
+  it('S2/S5 · darwin: XDG_DATA_HOME vacío se ignora y se usa el default de macOS', () => {
+    const r = rutas({ plataforma: 'darwin', env: { XDG_DATA_HOME: '' }, home: HOME })
+    assert.strictEqual(r.opencodeDb, macosEsperado().opencodeDb)
+    assert.ok(path.posix.isAbsolute(r.opencodeDb))
+  })
+
+  it('S2/S5 · darwin: XDG_DATA_HOME relativa se ignora y se usa el default de macOS', () => {
+    const r = rutas({ plataforma: 'darwin', env: { XDG_DATA_HOME: 'rel/data' }, home: HOME })
+    assert.strictEqual(r.opencodeDb, macosEsperado().opencodeDb)
+  })
+
+  it('S3/S5 · win32: XDG_DATA_HOME vacío se ignora y se usa el default de Windows', () => {
+    const r = rutas({ plataforma: 'win32', env: { XDG_DATA_HOME: '' }, home: WIN_HOME })
+    assert.strictEqual(r.opencodeDb, winEsperado().opencodeDb)
+    assert.ok(r.opencodeDb.includes('\\'))
+  })
+
+  it('S3/S5 · win32: XDG_DATA_HOME relativa se ignora y se usa el default de Windows', () => {
+    const r = rutas({ plataforma: 'win32', env: { XDG_DATA_HOME: 'rel\\data' }, home: WIN_HOME })
+    assert.strictEqual(r.opencodeDb, winEsperado().opencodeDb)
+  })
+
+  it('S4/S5 · BITACORA_OPENBOT_DB vacío ("") no manda aunque haya XDG_CONFIG_HOME', () => {
+    const r = rutas({
+      plataforma: 'linux',
+      env: { XDG_CONFIG_HOME: '/cfg', BITACORA_OPENBOT_DB: '' },
+      home: HOME,
+    })
+    assert.strictEqual(r.openbotDb, '/cfg/OpenBot/openbot.db')
+  })
+
+  it('S4/S5 · BITACORA_ESTADO_DIR vacío ("") no manda', () => {
+    const r = rutas({ plataforma: 'linux', env: { BITACORA_ESTADO_DIR: '' }, home: HOME })
+    assert.strictEqual(r.estadoDir, linuxEsperado().estadoDir)
+  })
+
+  it('S4 · linux: BITACORA_* manda sobre XDG_* cuando ambas están definidas', () => {
+    const r = rutas({
+      plataforma: 'linux',
+      env: {
+        XDG_CONFIG_HOME: '/cfg',
+        XDG_STATE_HOME: '/state',
+        BITACORA_OPENBOT_DB: '/override/openbot.db',
+        BITACORA_ESTADO_DIR: '/override/estado',
+      },
+      home: HOME,
+    })
+    assert.strictEqual(r.openbotDb, '/override/openbot.db')
+    assert.strictEqual(r.estadoDir, '/override/estado')
+    assert.strictEqual(r.opencodeDb, linuxEsperado().opencodeDb)
+  })
+
+  it('S4 · darwin: BITACORA_OPENCODE_DB manda sobre XDG_DATA_HOME definido', () => {
+    const r = rutas({
+      plataforma: 'darwin',
+      env: { XDG_DATA_HOME: '/data', BITACORA_OPENCODE_DB: '/override/opencode.db' },
+      home: HOME,
+    })
+    assert.strictEqual(r.opencodeDb, '/override/opencode.db')
+    assert.strictEqual(r.openbotDb, macosEsperado().openbotDb)
+  })
+
+  it('S4 · win32: BITACORA_OPENBOT_DB manda sobre APPDATA definido', () => {
+    const r = rutas({
+      plataforma: 'win32',
+      env: { APPDATA: 'C:\\Users\\ana\\AppData\\Roaming', BITACORA_OPENBOT_DB: 'C:\\override\\openbot.db' },
+      home: WIN_HOME,
+    })
+    assert.strictEqual(r.openbotDb, 'C:\\override\\openbot.db')
+    assert.ok(path.win32.isAbsolute(r.openbotDb))
+  })
+})

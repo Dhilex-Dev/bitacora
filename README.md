@@ -95,18 +95,23 @@ pnpm run bots -- --desde 2026-11-01
 Variables opcionales: `BITACORA_OPENBOT_DB` o `BITACORA_OPENCODE_DB` para elegir la
 BD, y `BITACORA_ESTADO_DIR` para el directorio del estado.
 
-### Ejecutarlo cada hora (timer de systemd)
+### Ejecutarlo cada hora
 
-`scripts/systemd/` trae un servicio y un timer de usuario que ejecutan
-`pnpm run bots` cada hora (y al arrancar, si se saltó alguna hora). Suponen el
-repo en `~/Projects/bitacora` y Node de mise (`~/.local/share/mise/installs/node/lts`):
+`pnpm run programar -- instalar` configura la ejecución automática de
+`pnpm run bots` cada hora en tu sistema (systemd en Linux, launchd en macOS,
+schtasks en Windows, o cron en otros). También puedes usar `npm run programar -- instalar`
+o `node scripts/programar.mjs instalar`.
 
 ```sh
-cp scripts/systemd/bitacora-bots.* ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now bitacora-bots.timer
-journalctl --user -u bitacora-bots   # ver la última ejecución
+pnpm run programar -- mostrar        # ver qué se va a crear, sin tocar nada
+pnpm run programar -- instalar       # instalar y activar
+pnpm run programar -- desinstalar    # desactivar y borrar
 ```
+
+Opciones útiles:
+
+- `--node <ruta>`: usa otra ruta de Node (útil con mise o nvm, cuya ruta puede cambiar de versión).
+- `--cron`: fuerza una línea de cron en cualquier plataforma. Con cron, `instalar` no toca el crontab: imprime la línea y cómo añadirla con `crontab -e`.
 
 ## Resúmenes (día, semana, mes)
 
@@ -186,9 +191,10 @@ scripts/
   nota.mjs       CLI para crear notas
   index.mjs      genera notas/index.json para el modo estático
   bots.mjs       encargos de OpenBot → notas
-  rutas.mjs      rutas de BD y estado por plataforma
-  resumen.mjs    material y guardado de los resúmenes
-  systemd/       timer horario de bots.mjs
+  rutas.mjs        rutas de BD y estado por plataforma
+  programador.mjs  genera la programación (systemd/launchd/schtasks/cron)
+  programar.mjs    CLI para instalar, mostrar o desinstalar la programación
+  resumen.mjs      material y guardado de los resúmenes
 test/            tests con node:test (pnpm run test)
 .github/         CI: sintaxis y tests con Node 22 y 26
 notas/           una carpeta por día, un .md por nota
