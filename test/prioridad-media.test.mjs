@@ -560,6 +560,53 @@ describe('S6 · Tests de bots y resumen', () => {
       } finally { await rm(raiz, { recursive: true, force: true }) }
     })
 
+    it('con un día y su semana pendientes, faltan imprime primero el día', async () => {
+      const raiz = await crearRaizTmp('s6r')
+      try {
+        const pad2 = (n) => String(n).padStart(2, '0')
+        const fechaLocal = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+        const semanaISODeFecha = (fecha) => {
+          const dt = new Date(fecha + 'T00:00:00')
+          const dia = dt.getDay() || 7
+          dt.setDate(dt.getDate() + 4 - dia)
+          const yearInicio = new Date(dt.getFullYear(), 0, 1)
+          const semana = Math.ceil((((dt - yearInicio) / 86400000) + 1) / 7)
+          return `${dt.getFullYear()}-W${pad2(semana)}`
+        }
+
+        const hoy = new Date()
+        const diaSemana = (hoy.getDay() + 6) % 7 // 0=lunes
+        const lunesActual = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - diaSemana)
+        const juevesPrev = new Date(lunesActual.getFullYear(), lunesActual.getMonth(), lunesActual.getDate() - 4)
+        const dia = fechaLocal(juevesPrev)
+        const semana = semanaISODeFecha(dia)
+
+        const dirDia = path.join(raiz, 'notas', dia)
+        await mkdir(dirDia, { recursive: true })
+        await writeFile(path.join(dirDia, '1000-test.md'), [
+          '---',
+          `fecha: ${dia}`,
+          'hora: "10:00"',
+          'agente: test',
+          'tarea: prueba',
+          'estado: hecho',
+          '---',
+          '## Hecho',
+          '- algo',
+          '',
+        ].join('\n'))
+
+        const res = await spawnNode(path.join(SCRIPTS, 'resumen.mjs'), ['faltan'], { BITACORA_RAIZ: raiz })
+        assert.strictEqual(res.code, 0, `stderr:\n${res.stderr}`)
+        const lineas = res.stdout.trim().split('\n').filter(Boolean)
+        const idxDia = lineas.findIndex((l) => l === `dia ${dia}`)
+        const idxSemana = lineas.findIndex((l) => l === `semana ${semana}`)
+        assert.ok(idxDia !== -1, `debe listar el día pendiente:\n${res.stdout}`)
+        assert.ok(idxSemana !== -1, `debe listar la semana pendiente:\n${res.stdout}`)
+        assert.ok(idxDia < idxSemana, `el día debe ir antes que la semana:\n${res.stdout}`)
+      } finally { await rm(raiz, { recursive: true, force: true }) }
+    })
+
     it('S6 · resumen.mjs material dia con periodo inválido → error de uso', async () => {
       const raiz = await crearRaizTmp('s6r')
       try {
