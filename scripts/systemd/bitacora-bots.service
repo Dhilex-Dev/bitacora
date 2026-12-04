@@ -1,0 +1,8 @@
+[Unit]
+Description=Importar encargos de bots de OpenBot a Bitácora
+
+[Service]
+Type=oneshot
+# Node de mise (enlace estable a la LTS instalada); %h = carpeta personal
+ExecStart=%h/.local/share/mise/installs/node/lts/bin/node %h/Projects/bitacora/scripts/bots.mjs
+Environment=PATH=%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
