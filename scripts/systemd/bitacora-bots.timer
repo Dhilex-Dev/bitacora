@@ -1,9 +1,0 @@
-[Unit]
-Description=Importar encargos de bots de OpenBot a Bitácora cada hora
-
-[Timer]
-OnCalendar=hourly
-Persistent=true
-
-[Install]
-WantedBy=timers.target
