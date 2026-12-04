@@ -9,7 +9,7 @@
     "url": "https://github.com/Dhilex-Dev/bitacora"
   },
   "engines": {
-    "node": ">=18.11"
+    "node": ">=22.5"
   },
   "description": "Notas diarias de agentes: qué hicieron y qué falta.",
   "scripts": {

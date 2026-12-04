@@ -7,9 +7,15 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { DIR_NOTAS } from './notes.mjs'
 
-const DB_PATH = process.env.BITACORA_OPENCODE_DB
-  ? path.resolve(process.env.BITACORA_OPENCODE_DB)
-  : path.join(os.homedir(), '.local/share/opencode/opencode.db')
+const DEFAULT_OPENBOT_DB = path.join(os.homedir(), '.config/OpenBot/openbot.db')
+const DEFAULT_OPENCODE_DB = path.join(os.homedir(), '.local/share/opencode/opencode.db')
+const DB_PATH = process.env.BITACORA_OPENBOT_DB
+  ? path.resolve(process.env.BITACORA_OPENBOT_DB)
+  : process.env.BITACORA_OPENCODE_DB
+    ? path.resolve(process.env.BITACORA_OPENCODE_DB)
+    : existsSync(DEFAULT_OPENBOT_DB)
+      ? DEFAULT_OPENBOT_DB
+      : DEFAULT_OPENCODE_DB
 const STATE_DIR = process.env.BITACORA_ESTADO_DIR
   ? path.resolve(process.env.BITACORA_ESTADO_DIR)
   : path.join(os.homedir(), '.local/state/bitacora')
@@ -75,6 +81,20 @@ function cargarMapaAgentes() {
   } catch {
     return new Map()
   }
+}
+
+function cargarMapaAgentesDb(db) {
+  const mapa = new Map()
+  try {
+    const filas = db.prepare('SELECT agent_id, agent_json FROM projection_agents').all()
+    for (const f of filas) {
+      try {
+        const aj = JSON.parse(f.agent_json)
+        if (f.agent_id) mapa.set(String(f.agent_id), String(aj?.name || ''))
+      } catch {}
+    }
+  } catch {}
+  return mapa
 }
 
 function nombreBot(agentId, mapa) {
@@ -241,32 +261,49 @@ async function guardarEstado(procesados) {
   await rename(tmp, STATE_PATH)
 }
 
+function tablaExiste(db, tabla) {
+  return Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(tabla))
+}
+
+function columnasDe(db, tabla) {
+  return new Set(db.prepare(`PRAGMA table_info(${tabla})`).all().map((c) => c.name))
+}
+
 function comprobarEsquema(db) {
-  const requeridas = {
+  const openbot = {
+    projection_agents: ['agent_id', 'agent_json'],
+    projection_threads: ['thread_id', 'agent_id'],
+    projection_turns: ['turn_id', 'thread_id', 'status', 'started_at', 'completed_at'],
+    projection_thread_messages: ['thread_id', 'message_id', 'turn_id', 'author', 'status', 'item_type', 'created_at', 'ordinal', 'message_json'],
+  }
+  const opencode = {
     session_v2: ['id', 'directory', 'time_created'],
     session_message: ['id', 'session_id', 'type', 'seq', 'time_created', 'data'],
     session_part: ['data', 'time_created', 'session_id', 'message_id', 'type'],
   }
 
+  const esOpenBot = tablaExiste(db, 'projection_agents')
+  const requeridas = esOpenBot ? openbot : opencode
+  const origen = esOpenBot ? 'OpenBot' : 'opencode'
+
   for (const [tabla, columnas] of Object.entries(requeridas)) {
-    const fila = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(tabla)
-    if (!fila) {
-      throw new Error(`Falta la tabla requerida en la BD de opencode: ${tabla}`)
+    if (!tablaExiste(db, tabla)) {
+      throw new Error(`Falta la tabla requerida en la BD de ${origen}: ${tabla}`)
     }
-    const info = db.prepare(`PRAGMA table_info(${tabla})`).all()
-    const presentes = new Set(info.map((c) => c.name))
+    const presentes = columnasDe(db, tabla)
     for (const col of columnas) {
       if (!presentes.has(col)) {
-        throw new Error(`Falta la columna requerida en la BD de opencode: ${tabla}.${col}`)
+        throw new Error(`Falta la columna requerida en la BD de ${origen}: ${tabla}.${col}`)
       }
     }
   }
+  return esOpenBot ? 'openbot' : 'opencode'
 }
 
 function abrirDb() {
   const db = new DatabaseSync(DB_PATH, { readOnly: true })
-  comprobarEsquema(db)
-  return db
+  const modo = comprobarEsquema(db)
+  return { db, modo }
 }
 
 function listarSesionesBot(db) {
@@ -306,7 +343,7 @@ function esEncargoDescartable(encargo) {
   )
 }
 
-function recogerEncargos(db, mapaAgentes, procesados, desde) {
+function recogerEncargosOpencode(db, mapaAgentes, procesados, desde) {
   const sesiones = listarSesionesBot(db)
   const encargos = []
   const descartados = []
@@ -319,7 +356,6 @@ function recogerEncargos(db, mapaAgentes, procesados, desde) {
       if (m.type !== 'user') continue
       if (procesados.has(m.id)) continue
 
-      // buscar idle posterior y anterior al siguiente user
       let idle = null
       for (let j = i + 1; j < msgs.length; j++) {
         if (msgs[j].type === 'user') break
@@ -328,7 +364,7 @@ function recogerEncargos(db, mapaAgentes, procesados, desde) {
           break
         }
       }
-      if (!idle) continue // no terminado
+      if (!idle) continue
 
       const { fecha, hora, hhmm } = fechaHoraLocal(m.time_created)
       if (desde && fecha < desde) continue
@@ -374,13 +410,122 @@ function recogerEncargos(db, mapaAgentes, procesados, desde) {
       })
     }
   }
-  // orden estable: por fecha/hora local del mensaje, luego id
   encargos.sort((a, b) => {
     const ka = `${a.fecha} ${a.hora} ${a.userMsgId}`
     const kb = `${b.fecha} ${b.hora} ${b.userMsgId}`
     return ka.localeCompare(kb)
   })
   return { encargos, descartados }
+}
+
+function tsMs(iso) {
+  const ms = Date.parse(String(iso || ''))
+  return Number.isFinite(ms) ? ms : 0
+}
+
+function listarHilosOpenBot(db) {
+  return db.prepare('SELECT thread_id, agent_id FROM projection_threads').all()
+}
+
+function listarTurnosOpenBot(db, threadId) {
+  return db
+    .prepare(
+      'SELECT turn_id, status, started_at, completed_at FROM projection_turns WHERE thread_id = ? ORDER BY started_at ASC',
+    )
+    .all(threadId)
+}
+
+function mensajesHiloOpenBot(db, threadId) {
+  return db
+    .prepare(
+      "SELECT message_id, turn_id, author, status, item_type, created_at, message_json FROM projection_thread_messages WHERE thread_id = ? AND (author = 'user' OR item_type = 'final_answer') ORDER BY ordinal ASC",
+    )
+    .all(threadId)
+}
+
+function recogerEncargosOpenBot(db, mapaAgentes, procesados, desde) {
+  const encargos = []
+  const descartados = []
+  const hilos = listarHilosOpenBot(db)
+
+  for (const hilo of hilos) {
+    const agentId = String(hilo.agent_id || '')
+    if (!agentId) continue
+    const turnos = listarTurnosOpenBot(db, hilo.thread_id)
+    const turnosPorId = new Map(turnos.map((t) => [String(t.turn_id), t]))
+    const msgs = mensajesHiloOpenBot(db, hilo.thread_id)
+
+    for (const m of msgs) {
+      if (String(m.author) !== 'user') continue
+      const userMsgId = String(m.message_id)
+      if (procesados.has(userMsgId)) continue
+
+      const turnoId = m.turn_id ? String(m.turn_id) : ''
+      const turno = turnoId ? turnosPorId.get(turnoId) : null
+      if (!turno) continue
+      const status = String(turno.status || '')
+      if (!['completed', 'failed', 'interrupted', 'cancelled'].includes(status)) continue
+
+      const ms = tsMs(m.created_at) || tsMs(turno.started_at)
+      if (!ms) continue
+      const { fecha, hora, hhmm } = fechaHoraLocal(ms)
+      if (desde && fecha < desde) continue
+
+      let msgJson
+      try {
+        msgJson = JSON.parse(m.message_json)
+      } catch {
+        continue
+      }
+      const encargo = extraerEncargo(msgJson.text || '')
+      if (!encargo) continue
+      if (esEncargoDescartable(encargo)) {
+        descartados.push(userMsgId)
+        continue
+      }
+
+      let respuesta = ''
+      for (let j = msgs.length - 1; j >= 0; j--) {
+        const a = msgs[j]
+        if (String(a.turn_id || '') !== turnoId) continue
+        if (String(a.author) !== 'assistant' || String(a.item_type) !== 'final_answer') continue
+        try {
+          const aj = JSON.parse(a.message_json)
+          respuesta = String(aj.text || '')
+        } catch {
+          respuesta = ''
+        }
+        break
+      }
+
+      const outcome = status === 'completed' ? 'succeeded' : 'failed'
+      encargos.push({
+        userMsgId,
+        sessionId: String(hilo.thread_id),
+        agentId,
+        bot: nombreBot(agentId, mapaAgentes),
+        fecha,
+        hora,
+        hhmm,
+        encargo,
+        respuesta,
+        outcome,
+      })
+    }
+  }
+
+  encargos.sort((a, b) => {
+    const ka = `${a.fecha} ${a.hora} ${a.userMsgId}`
+    const kb = `${b.fecha} ${b.hora} ${b.userMsgId}`
+    return ka.localeCompare(kb)
+  })
+  return { encargos, descartados }
+}
+
+function recogerEncargos(db, modo, mapaAgentes, procesados, desde) {
+  return modo === 'openbot'
+    ? recogerEncargosOpenBot(db, mapaAgentes, procesados, desde)
+    : recogerEncargosOpencode(db, mapaAgentes, procesados, desde)
 }
 
 async function main() {
@@ -413,21 +558,24 @@ async function main() {
   }
 
   const dryRun = Boolean(values['dry-run'])
-  const mapaAgentes = cargarMapaAgentes()
   const procesados = await cargarEstado()
 
   let db
+  let modo
   try {
-    db = abrirDb()
+    ;({ db, modo } = abrirDb())
   } catch (err) {
     process.stderr.write(`Error abriendo BD: ${err.message}\n`)
     process.exit(1)
   }
 
+  const mapaAgentes = { ...Object.fromEntries(cargarMapaAgentesDb(db)), ...Object.fromEntries(cargarMapaAgentes()) }
+  const mapa = new Map(Object.entries(mapaAgentes))
+
   let encargos
   let descartados
   try {
-    ;({ encargos, descartados } = recogerEncargos(db, mapaAgentes, procesados, desde))
+    ;({ encargos, descartados } = recogerEncargos(db, modo, mapa, procesados, desde))
   } finally {
     db.close()
   }

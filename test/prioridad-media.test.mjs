@@ -19,7 +19,8 @@ function spawnNode(script, args = [], env = {}) {
       env: { ...process.env, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
-    proc.unref()
+    // Sin proc.unref(): el proceso hijo debe mantener vivo el bucle hasta 'close'.
+    // Con unref, en Node 22 el bucle se vacía antes y node:test cancela el test.
     let stdout = ''
     let stderr = ''
     proc.stdout.on('data', (c) => { stdout += c })
