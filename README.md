@@ -186,6 +186,7 @@ scripts/
   nota.mjs       CLI para crear notas
   index.mjs      genera notas/index.json para el modo estático
   bots.mjs       encargos de OpenBot → notas
+  rutas.mjs      rutas de BD y estado por plataforma
   resumen.mjs    material y guardado de los resúmenes
   systemd/       timer horario de bots.mjs
 test/            tests con node:test (pnpm run test)
