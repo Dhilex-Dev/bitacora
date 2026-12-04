@@ -1,3 +1,5 @@
+import { esc, inline } from './inline.js'
+
 const VISTAS = ['hoy', 'pendientes', 'todo', 'completados']
 
 const estado = {
@@ -54,9 +56,6 @@ function capitalizar(texto) {
 
 /* ---------- utilidades ---------- */
 
-const esc = (s) =>
-  String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
-
 function acortarRutas(texto) {
   return String(texto).replace(/\/home\/[^/\s]+\/Projects\/([^/\s]+)(\/[^\s]*)?/g, (_, proyecto, resto) => `${proyecto}${resto || ''}`)
 }
@@ -68,23 +67,6 @@ function recortarHecho(texto) {
   let corto = m ? m[0] : t.slice(0, 160)
   if (corto.length > 160) corto = t.slice(0, 160)
   return corto
-}
-
-/** Markdown inline mínimo: `code`, **negrita**, *cursiva*, [texto](url). */
-function inline(texto) {
-  let salida = esc(texto)
-  const codigos = []
-  // Extraer código primero para protegerlo
-  salida = salida.replace(/`([^`]+)`/g, (m, p1) => {
-    const idx = codigos.length
-    codigos.push(`<code>${p1}</code>`)
-    return `__CODE_${idx}__`
-  })
-  salida = salida.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-  salida = salida.replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
-  salida = salida.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer noopener">$1</a>')
-  salida = salida.replace(/__CODE_(\d+)__/g, (m, i) => codigos[Number(i)])
-  return salida
 }
 
 function hoyISO() {

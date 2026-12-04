@@ -24,7 +24,7 @@ formato incorrecto muestran un aviso.
 
 ## Requisitos
 
-- Node 18.11 o superior.
+- Node 22.5 o superior (`pnpm run bots` y los tests usan `node:sqlite`).
 - pnpm (o cualquier gestor: no hay dependencias que instalar).
 
 ## Arrancar
@@ -94,6 +94,19 @@ pnpm run bots -- --desde 2026-11-01
 
 Variables opcionales: `BITACORA_OPENBOT_DB` o `BITACORA_OPENCODE_DB` para elegir la
 BD, y `BITACORA_ESTADO_DIR` para el directorio del estado.
+
+### Ejecutarlo cada hora (timer de systemd)
+
+`scripts/systemd/` trae un servicio y un timer de usuario que ejecutan
+`pnpm run bots` cada hora (y al arrancar, si se saltó alguna hora). Suponen el
+repo en `~/Projects/bitacora` y Node de mise (`~/.local/share/mise/installs/node/lts`):
+
+```sh
+cp scripts/systemd/bitacora-bots.* ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now bitacora-bots.timer
+journalctl --user -u bitacora-bots   # ver la última ejecución
+```
 
 ## Resúmenes (día, semana, mes)
 
@@ -165,12 +178,18 @@ de solo lectura: las casillas no se pueden marcar.
 index.html       la página
 styles.css       estilos y tema claro/oscuro
 app.js           carga, filtros, vistas y marcado de casillas
+inline.js        Markdown inline de las notas (código, énfasis, enlaces)
 fonts/           Big Shoulders Display y Schibsted Grotesk (woff2 + licencias)
 scripts/
   serve.mjs      servidor local: sirve la app, /api/notas y /api/pendiente
   notes.mjs      lee notas/ y parsea frontmatter y secciones
   nota.mjs       CLI para crear notas
   index.mjs      genera notas/index.json para el modo estático
+  bots.mjs       encargos de OpenBot → notas
+  resumen.mjs    material y guardado de los resúmenes
+  systemd/       timer horario de bots.mjs
+test/            tests con node:test (pnpm run test)
+.github/         CI: sintaxis y tests con Node 22 y 26
 notas/           una carpeta por día, un .md por nota
 docs/            captura del README
 ```
