@@ -2,8 +2,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
+import { elegirFuente } from './fuentes/index.mjs'
 import { DIR_NOTAS } from './notes.mjs'
 import { rutas } from './rutas.mjs'
 
@@ -17,7 +19,6 @@ const DB_PATH = process.env.BITACORA_OPENBOT_DB
       : RUTAS.opencodeDb
 const STATE_DIR = RUTAS.estadoDir
 const STATE_PATH = path.join(STATE_DIR, 'bots.json')
-const OPENBOT_CLI = '/run/current-system/sw/bin/openbot-cli'
 
 process.stdout.on('error', (err) => {
   if (err?.code === 'EPIPE') process.exit(0)
@@ -33,19 +34,6 @@ Opciones:
   --help               Muestra esta ayuda
 `
 
-function pad(n) {
-  return String(n).padStart(2, '0')
-}
-
-function fechaHoraLocal(ms) {
-  const d = new Date(ms)
-  return {
-    fecha: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
-    hora: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
-    hhmm: `${pad(d.getHours())}${pad(d.getMinutes())}`,
-  }
-}
-
 function esFechaValida(fecha) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return false
   const [y, m, d] = fecha.split('-').map(Number)
@@ -53,73 +41,32 @@ function esFechaValida(fecha) {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d
 }
 
-function normalizarNombreBot(name) {
-  return String(name || '')
-    .toLowerCase()
-    .replace(/\s+/g, '-')
-    .replace(/[^a-z0-9-]/g, '')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '')
+function resolverOpenbotCli(env = process.env) {
+  const override = env.BITACORA_OPENBOT_CLI
+  if (typeof override === 'string' && override.trim() !== '') {
+    return override.trim()
+  }
+  return 'openbot-cli'
 }
 
 function cargarMapaAgentes() {
   try {
-    const out = execFileSync(OPENBOT_CLI, ['list', '--json'], {
+    const out = execFileSync(resolverOpenbotCli(), ['list', '--json'], {
       encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 5000,
+      killSignal: 'SIGKILL',
     })
     const json = JSON.parse(out)
-    const agents = Array.isArray(json?.agents) ? json.agents : []
+    if (!Array.isArray(json?.agents)) return new Map()
     const mapa = new Map()
-    for (const a of agents) {
-      if (a?.id) mapa.set(String(a.id), String(a.name || ''))
+    for (const a of json.agents) {
+      if (a?.id && a?.name) mapa.set(String(a.id), String(a.name))
     }
     return mapa
   } catch {
     return new Map()
   }
-}
-
-function cargarMapaAgentesDb(db) {
-  const mapa = new Map()
-  try {
-    const filas = db.prepare('SELECT agent_id, agent_json FROM projection_agents').all()
-    for (const f of filas) {
-      try {
-        const aj = JSON.parse(f.agent_json)
-        if (f.agent_id) mapa.set(String(f.agent_id), String(aj?.name || ''))
-      } catch {}
-    }
-  } catch {}
-  return mapa
-}
-
-function nombreBot(agentId, mapa) {
-  const name = mapa.get(agentId)
-  const norm = normalizarNombreBot(name)
-  if (norm) return norm
-  const uuid = String(agentId).replace(/^agent-/, '')
-  return `openbot-${uuid.slice(0, 8).toLowerCase()}`
-}
-
-function extraerEncargo(texto) {
-  let t = String(texto || '')
-  const lineas = t.split(/\r?\n/)
-  let corte = -1
-  for (let i = 0; i < lineas.length; i++) {
-    if (/^<\/openbot[^>]*>$/.test(lineas[i].trim())) corte = i
-  }
-  if (corte !== -1) {
-    t = lineas.slice(corte + 1).join('\n')
-  }
-  const marker = '--- end previous transcript ---'
-  const mi = t.indexOf(marker)
-  if (mi !== -1) {
-    t = t.slice(mi + marker.length)
-  }
-  // Quitar el encabezado "--- current message ---" si aparece al inicio
-  t = t.replace(/^\s*---\s*current message\s*---\s*/i, '')
-  return t.trim()
 }
 
 function primeraLineaNoVacia(texto) {
@@ -148,7 +95,19 @@ function limpiarTarea(encargo) {
   return linea
 }
 
-function extraerProyecto(encargo) {
+function escaparRegex(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function esRutaAbsoluta(p) {
+  return path.posix.isAbsolute(p) || path.win32.isAbsolute(p)
+}
+
+function normalizarSeparadores(p) {
+  return String(p || '').replace(/\\/g, '/').replace(/\/+$/, '')
+}
+
+function extraerProyecto(encargo, { env = process.env, home = os.homedir() } = {}) {
   const texto = String(encargo || '')
   const re = /^\s*(CARPETA|REPOS|PROYECTO)\s*:\s*(.+)$/im
   const m = texto.match(re)
@@ -161,12 +120,30 @@ function extraerProyecto(encargo) {
     const limpio = first.replace(/[)("'`].*$/, '').trim()
     base = path.posix.basename(limpio.replace(/\\/g, '/'))
   } else {
-    const pm = texto.match(/\/home\/quiet\/Projects\/([A-Za-z0-9._-]+)/)
-    if (pm) base = pm[1]
+    const homeNorm = normalizarSeparadores(home)
+    const proyEnv = typeof env.BITACORA_PROYECTOS === 'string' ? env.BITACORA_PROYECTOS.trim() : ''
+    const raiz = proyEnv && esRutaAbsoluta(proyEnv)
+      ? normalizarSeparadores(proyEnv)
+      : homeNorm
+        ? `${homeNorm}/Projects`
+        : ''
+    const prefijos = []
+    if (raiz) prefijos.push(raiz)
+    if (homeNorm && raiz.startsWith(`${homeNorm}/`)) {
+      prefijos.push(`~/${raiz.slice(homeNorm.length + 1)}`)
+    }
+    if (prefijos.length > 0) {
+      const alt = prefijos.map(escaparRegex).join('|')
+      const reRuta = new RegExp(
+        `(?:^|[\\s"'\`(\\[<,;:])(?:${alt})/([^/\\s\\r\\n"'\`()<>]+(?:[ \\t]+[^/\\s\\r\\n"'\`()<>]+)*(?=/)|[^/\\s\\r\\n"'\`()<>]+)`,
+      )
+      const pm = texto.replace(/\\/g, '/').match(reRuta)
+      if (pm) base = pm[1]
+    }
   }
-  base = base.replace(/\s+/g, ' ').replace(/[\r\n]/g, '').replace(/[.,;:]+$/, '')
-  if (!base) return ''
-  return /^[A-Za-z0-9._-]+$/.test(base) ? base : ''
+  base = base.replace(/\s+/g, ' ').replace(/[\r\n]/g, '').replace(/[.,;:]+$/, '').trim()
+  if (!base || base === '.' || base === '..') return ''
+  return /^[A-Za-z0-9._ -]+$/.test(base) ? base : ''
 }
 
 function extraerSeccion(texto, nombre) {
@@ -258,271 +235,10 @@ async function guardarEstado(procesados) {
   await rename(tmp, STATE_PATH)
 }
 
-function tablaExiste(db, tabla) {
-  return Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(tabla))
-}
-
-function columnasDe(db, tabla) {
-  return new Set(db.prepare(`PRAGMA table_info(${tabla})`).all().map((c) => c.name))
-}
-
-function comprobarEsquema(db) {
-  const openbot = {
-    projection_agents: ['agent_id', 'agent_json'],
-    projection_threads: ['thread_id', 'agent_id'],
-    projection_turns: ['turn_id', 'thread_id', 'status', 'started_at', 'completed_at'],
-    projection_thread_messages: ['thread_id', 'message_id', 'turn_id', 'author', 'status', 'item_type', 'created_at', 'ordinal', 'message_json'],
-  }
-  const opencode = {
-    session_v2: ['id', 'directory', 'time_created'],
-    session_message: ['id', 'session_id', 'type', 'seq', 'time_created', 'data'],
-    session_part: ['data', 'time_created', 'session_id', 'message_id', 'type'],
-  }
-
-  const esOpenBot = tablaExiste(db, 'projection_agents')
-  const requeridas = esOpenBot ? openbot : opencode
-  const origen = esOpenBot ? 'OpenBot' : 'opencode'
-
-  for (const [tabla, columnas] of Object.entries(requeridas)) {
-    if (!tablaExiste(db, tabla)) {
-      throw new Error(`Falta la tabla requerida en la BD de ${origen}: ${tabla}`)
-    }
-    const presentes = columnasDe(db, tabla)
-    for (const col of columnas) {
-      if (!presentes.has(col)) {
-        throw new Error(`Falta la columna requerida en la BD de ${origen}: ${tabla}.${col}`)
-      }
-    }
-  }
-  return esOpenBot ? 'openbot' : 'opencode'
-}
-
 function abrirDb() {
   const db = new DatabaseSync(DB_PATH, { readOnly: true })
-  const modo = comprobarEsquema(db)
-  return { db, modo }
-}
-
-function listarSesionesBot(db) {
-  return db
-    .prepare(
-      "SELECT id, directory, time_created FROM session_v2 WHERE directory LIKE '%/OpenBot/Agents/agent-%'",
-    )
-    .all()
-}
-
-function mensajesUsuarioIdle(db, sessionId) {
-  return db
-    .prepare(
-      "SELECT id, type, seq, time_created, data FROM session_message WHERE session_id = ? AND type IN ('user','idle') ORDER BY seq ASC",
-    )
-    .all(sessionId)
-}
-
-function ultimaParteTexto(db, sessionId, desde, hasta, excluirMsgId) {
-  return db
-    .prepare(
-      "SELECT data, time_created FROM session_part WHERE session_id = ? AND type = 'text' AND message_id != ? AND time_created >= ? AND time_created <= ? ORDER BY time_created DESC LIMIT 1",
-    )
-    .get(sessionId, excluirMsgId, desde, hasta)
-}
-
-function agentIdDeDirectory(directory) {
-  const base = path.posix.basename(String(directory || '').replace(/\\/g, '/'))
-  return base.startsWith('agent-') ? base : ''
-}
-
-function esEncargoDescartable(encargo) {
-  const t = String(encargo || '')
-  return (
-    t.startsWith('OpenBot sent this setup message') ||
-    t.startsWith('OpenBot note, not a message from the user')
-  )
-}
-
-function recogerEncargosOpencode(db, mapaAgentes, procesados, desde) {
-  const sesiones = listarSesionesBot(db)
-  const encargos = []
-  const descartados = []
-  for (const ses of sesiones) {
-    const agentId = agentIdDeDirectory(ses.directory)
-    if (!agentId) continue
-    const msgs = mensajesUsuarioIdle(db, ses.id)
-    for (let i = 0; i < msgs.length; i++) {
-      const m = msgs[i]
-      if (m.type !== 'user') continue
-      if (procesados.has(m.id)) continue
-
-      let idle = null
-      for (let j = i + 1; j < msgs.length; j++) {
-        if (msgs[j].type === 'user') break
-        if (msgs[j].type === 'idle') {
-          idle = msgs[j]
-          break
-        }
-      }
-      if (!idle) continue
-
-      const { fecha, hora, hhmm } = fechaHoraLocal(m.time_created)
-      if (desde && fecha < desde) continue
-
-      let mData
-      let idleData
-      try {
-        mData = JSON.parse(m.data)
-        idleData = JSON.parse(idle.data)
-      } catch {
-        continue
-      }
-      const encargo = extraerEncargo(mData.text || '')
-      if (!encargo) continue
-
-      if (esEncargoDescartable(encargo)) {
-        descartados.push(m.id)
-        continue
-      }
-
-      const parte = ultimaParteTexto(db, ses.id, m.time_created, idle.time_created, m.id)
-      let respuesta = ''
-      if (parte) {
-        try {
-          const pData = JSON.parse(parte.data)
-          respuesta = String(pData.text || '')
-        } catch {
-          respuesta = ''
-        }
-      }
-
-      encargos.push({
-        userMsgId: m.id,
-        sessionId: ses.id,
-        agentId,
-        bot: nombreBot(agentId, mapaAgentes),
-        fecha,
-        hora,
-        hhmm,
-        encargo,
-        respuesta,
-        outcome: idleData.outcome,
-      })
-    }
-  }
-  encargos.sort((a, b) => {
-    const ka = `${a.fecha} ${a.hora} ${a.userMsgId}`
-    const kb = `${b.fecha} ${b.hora} ${b.userMsgId}`
-    return ka.localeCompare(kb)
-  })
-  return { encargos, descartados }
-}
-
-function tsMs(iso) {
-  const ms = Date.parse(String(iso || ''))
-  return Number.isFinite(ms) ? ms : 0
-}
-
-function listarHilosOpenBot(db) {
-  return db.prepare('SELECT thread_id, agent_id FROM projection_threads').all()
-}
-
-function listarTurnosOpenBot(db, threadId) {
-  return db
-    .prepare(
-      'SELECT turn_id, status, started_at, completed_at FROM projection_turns WHERE thread_id = ? ORDER BY started_at ASC',
-    )
-    .all(threadId)
-}
-
-function mensajesHiloOpenBot(db, threadId) {
-  return db
-    .prepare(
-      "SELECT message_id, turn_id, author, status, item_type, created_at, message_json FROM projection_thread_messages WHERE thread_id = ? AND (author = 'user' OR item_type = 'final_answer') ORDER BY ordinal ASC",
-    )
-    .all(threadId)
-}
-
-function recogerEncargosOpenBot(db, mapaAgentes, procesados, desde) {
-  const encargos = []
-  const descartados = []
-  const hilos = listarHilosOpenBot(db)
-
-  for (const hilo of hilos) {
-    const agentId = String(hilo.agent_id || '')
-    if (!agentId) continue
-    const turnos = listarTurnosOpenBot(db, hilo.thread_id)
-    const turnosPorId = new Map(turnos.map((t) => [String(t.turn_id), t]))
-    const msgs = mensajesHiloOpenBot(db, hilo.thread_id)
-
-    for (const m of msgs) {
-      if (String(m.author) !== 'user') continue
-      const userMsgId = String(m.message_id)
-      if (procesados.has(userMsgId)) continue
-
-      const turnoId = m.turn_id ? String(m.turn_id) : ''
-      const turno = turnoId ? turnosPorId.get(turnoId) : null
-      if (!turno) continue
-      const status = String(turno.status || '')
-      if (!['completed', 'failed', 'interrupted', 'cancelled'].includes(status)) continue
-
-      const ms = tsMs(m.created_at) || tsMs(turno.started_at)
-      if (!ms) continue
-      const { fecha, hora, hhmm } = fechaHoraLocal(ms)
-      if (desde && fecha < desde) continue
-
-      let msgJson
-      try {
-        msgJson = JSON.parse(m.message_json)
-      } catch {
-        continue
-      }
-      const encargo = extraerEncargo(msgJson.text || '')
-      if (!encargo) continue
-      if (esEncargoDescartable(encargo)) {
-        descartados.push(userMsgId)
-        continue
-      }
-
-      let respuesta = ''
-      for (let j = msgs.length - 1; j >= 0; j--) {
-        const a = msgs[j]
-        if (String(a.turn_id || '') !== turnoId) continue
-        if (String(a.author) !== 'assistant' || String(a.item_type) !== 'final_answer') continue
-        try {
-          const aj = JSON.parse(a.message_json)
-          respuesta = String(aj.text || '')
-        } catch {
-          respuesta = ''
-        }
-        break
-      }
-
-      const outcome = status === 'completed' ? 'succeeded' : 'failed'
-      encargos.push({
-        userMsgId,
-        sessionId: String(hilo.thread_id),
-        agentId,
-        bot: nombreBot(agentId, mapaAgentes),
-        fecha,
-        hora,
-        hhmm,
-        encargo,
-        respuesta,
-        outcome,
-      })
-    }
-  }
-
-  encargos.sort((a, b) => {
-    const ka = `${a.fecha} ${a.hora} ${a.userMsgId}`
-    const kb = `${b.fecha} ${b.hora} ${b.userMsgId}`
-    return ka.localeCompare(kb)
-  })
-  return { encargos, descartados }
-}
-
-function recogerEncargos(db, modo, mapaAgentes, procesados, desde) {
-  return modo === 'openbot'
-    ? recogerEncargosOpenBot(db, mapaAgentes, procesados, desde)
-    : recogerEncargosOpencode(db, mapaAgentes, procesados, desde)
+  const fuente = elegirFuente(db)
+  return { db, fuente }
 }
 
 async function main() {
@@ -558,21 +274,20 @@ async function main() {
   const procesados = await cargarEstado()
 
   let db
-  let modo
+  let fuente
   try {
-    ;({ db, modo } = abrirDb())
+    ;({ db, fuente } = abrirDb())
   } catch (err) {
     process.stderr.write(`Error abriendo BD: ${err.message}\n`)
     process.exit(1)
   }
 
-  const mapaAgentes = { ...Object.fromEntries(cargarMapaAgentesDb(db)), ...Object.fromEntries(cargarMapaAgentes()) }
-  const mapa = new Map(Object.entries(mapaAgentes))
+  const mapaAgentes = cargarMapaAgentes()
 
   let encargos
   let descartados
   try {
-    ;({ encargos, descartados } = recogerEncargos(db, modo, mapa, procesados, desde))
+    ;({ encargos, descartados } = fuente.recoger(db, { mapaAgentes, procesados, desde }))
   } finally {
     db.close()
   }
