@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { DIR_NOTAS, RAIZ, leerNota, listarNotas } from './notes.mjs'
 
 const PROJECT_RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const DIR_WEB = path.join(PROJECT_RAIZ, 'web')
 
 const HOST = process.env.HOST || '127.0.0.1'
 const PORT_RAW = process.env.PORT
@@ -297,7 +298,7 @@ const servidor = createServer(async (req, res) => {
     }
 
     const esNota = pathname === '/notas/index.json' || RE_RUTA_NOTA.test(pathname)
-    const raizBase = esNota ? RAIZ : PROJECT_RAIZ
+    const raizBase = esNota ? RAIZ : DIR_WEB
     const absoluto = path.resolve(raizBase, `.${relativo}`)
     if (!absoluto.startsWith(raizBase + path.sep) && absoluto !== path.join(raizBase, 'index.html')) {
       return json(res, 403, { error: 'fuera del proyecto' })

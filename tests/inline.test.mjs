@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { inline, esc } from '../inline.js'
+import { inline, esc } from '../web/inline.js'
 
 test('T10 · URL con * no se altera por la cursiva', () => {
   const html = inline('ver [la doc](https://ej.com/a*b*c) ahora')

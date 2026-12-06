@@ -41,13 +41,13 @@ nueva aparece al recargar la página.
 ## Tests
 
 ```sh
-pnpm run test   # ejecuta los tests de test/*.test.mjs con node:test
+pnpm run test   # ejecuta los tests de tests/*.test.mjs con node:test
 ```
 
 ## Tus datos se quedan en tu máquina
 
 - **Sin dependencias**: solo Node y sus módulos estándar.
-- **Sin peticiones externas**: las fuentes vienen en `fonts/`. La app solo habla
+- **Sin peticiones externas**: las fuentes vienen en `web/fonts/`. La app solo habla
   con su propio servidor. Los enlaces dentro de tus notas se abren solo si haces
   clic en ellos.
 - **Sin telemetría ni cuentas.**
@@ -180,11 +180,12 @@ de solo lectura: las casillas no se pueden marcar.
 ## Estructura
 
 ```
-index.html       la página
-styles.css       estilos y tema claro/oscuro
-app.js           carga, filtros, vistas y marcado de casillas
-inline.js        Markdown inline de las notas (código, énfasis, enlaces)
-fonts/           Big Shoulders Display y Schibsted Grotesk (woff2 + licencias)
+web/
+  index.html     la página
+  styles.css     estilos y tema claro/oscuro
+  app.js         carga, filtros, vistas y marcado de casillas
+  inline.js      Markdown inline de las notas (código, énfasis, enlaces)
+  fonts/         Big Shoulders Display y Schibsted Grotesk (woff2 + licencias)
 scripts/
   serve.mjs      servidor local: sirve la app, /api/notas y /api/pendiente
   notes.mjs      lee notas/ y parsea frontmatter y secciones
@@ -195,7 +196,7 @@ scripts/
   programador.mjs  genera la programación (systemd/launchd/schtasks/cron)
   programar.mjs    CLI para instalar, mostrar o desinstalar la programación
   resumen.mjs      material y guardado de los resúmenes
-test/            tests con node:test (pnpm run test)
+tests/           tests con node:test (pnpm run test)
 .github/         CI: sintaxis y tests con Node 22 y 26
 notas/           una carpeta por día, un .md por nota
 docs/            captura del README
@@ -203,5 +204,5 @@ docs/            captura del README
 
 ## Licencia
 
-Código bajo licencia [MIT](./LICENSE). Las fuentes de `fonts/` se distribuyen bajo
+Código bajo licencia [MIT](./LICENSE). Las fuentes de `web/fonts/` se distribuyen bajo
 la SIL Open Font License 1.1 (ver los `OFL-*.txt`).

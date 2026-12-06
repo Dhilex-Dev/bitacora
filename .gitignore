@@ -25,3 +25,7 @@ TODO.md
 # Instrucciones locales de agentes (no van al repo)
 AGENTS.md
 CLAUDE.md
+
+# Trabajo local que no se publica
+private/
+
