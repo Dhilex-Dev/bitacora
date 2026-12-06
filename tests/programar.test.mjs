@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { describe, it, after } from 'node:test'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { readFileSync } from 'node:fs'
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SCRIPT = path.join(PROJECT_ROOT, 'scripts/programar.mjs')
 const BASE = path.join(os.tmpdir(), 'bitacora-programar-tests')
+const creadas = [] // carpetas bitacora-s15-* creadas por este archivo; el after solo borra estas
 
 function sistemaPorDefecto() {
   const p = process.platform
@@ -97,6 +98,7 @@ describe('scripts/programar.mjs · S12 · CLI', () => {
 describe('scripts/programar.mjs · S15 · CLI real con systemctl falso (solo linux)', () => {
   function mkTmpEnv({ pathSoloBin = true } = {}) {
     const tmp = mkdtempSync(path.join(os.tmpdir(), 'bitacora-s15-'))
+    creadas.push(tmp)
     const bin = path.join(tmp, 'bin')
     mkdirSync(bin, { recursive: true })
     const env = { ...process.env, HOME: tmp, XDG_CONFIG_HOME: '', PATH: pathSoloBin ? bin : '' }
@@ -188,5 +190,11 @@ describe('scripts/programar.mjs · S15 · CLI real con systemctl falso (solo lin
     const res = runReal(['instalar'], env)
     assert.strictEqual(res.status, 1, `estado ${res.status}\nstderr: ${res.stderr}`)
     assert.ok(res.stderr.includes('systemctl'), `no nombra el comando:\n${res.stderr}`)
+  })
+
+  after(() => {
+    for (const tmp of creadas) {
+      rmSync(tmp, { recursive: true, force: true })
+    }
   })
 })

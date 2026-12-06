@@ -314,6 +314,7 @@ describe('S5 · Esquema de opencode (bots.mjs)', () => {
       const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), [], {
         BITACORA_RAIZ: raiz,
         BITACORA_OPENCODE_DB: dbPath,
+        BITACORA_PROYECTOS: '/home/quiet/Projects',
         BITACORA_ESTADO_DIR: estadoDir,
       })
       assert.strictEqual(res.code, 0, `esperaba 0, obtuvo ${res.code}:\n${res.stderr}`)
@@ -381,6 +382,7 @@ describe('S6 · Tests de bots y resumen', () => {
         const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), [], {
           BITACORA_RAIZ: raiz,
           BITACORA_OPENCODE_DB: dbPath,
+        BITACORA_PROYECTOS: '/home/quiet/Projects',
           BITACORA_ESTADO_DIR: estadoDir,
         })
         assert.strictEqual(res.code, 0, `esperaba 0, obtuvo ${res.code}:\n${res.stderr}`)
@@ -474,6 +476,7 @@ describe('S6 · Tests de bots y resumen', () => {
         const res = await spawnNode(path.join(SCRIPTS, 'bots.mjs'), [], {
           BITACORA_RAIZ: raiz,
           BITACORA_OPENCODE_DB: dbPath,
+        BITACORA_PROYECTOS: '/home/quiet/Projects',
           BITACORA_ESTADO_DIR: estadoDir,
         })
         assert.strictEqual(res.code, 0)
