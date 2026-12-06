@@ -18,6 +18,7 @@
     "nota": "node scripts/nota.mjs",
     "bots": "node scripts/bots.mjs",
     "resumen": "node scripts/resumen.mjs",
+    "programar": "node scripts/programar.mjs",
     "test": "node --test"
   }
 }

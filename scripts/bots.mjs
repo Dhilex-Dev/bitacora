@@ -2,23 +2,20 @@ import { DatabaseSync } from 'node:sqlite'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { DIR_NOTAS } from './notes.mjs'
+import { rutas } from './rutas.mjs'
 
-const DEFAULT_OPENBOT_DB = path.join(os.homedir(), '.config/OpenBot/openbot.db')
-const DEFAULT_OPENCODE_DB = path.join(os.homedir(), '.local/share/opencode/opencode.db')
+const RUTAS = rutas()
 const DB_PATH = process.env.BITACORA_OPENBOT_DB
-  ? path.resolve(process.env.BITACORA_OPENBOT_DB)
+  ? RUTAS.openbotDb
   : process.env.BITACORA_OPENCODE_DB
-    ? path.resolve(process.env.BITACORA_OPENCODE_DB)
-    : existsSync(DEFAULT_OPENBOT_DB)
-      ? DEFAULT_OPENBOT_DB
-      : DEFAULT_OPENCODE_DB
-const STATE_DIR = process.env.BITACORA_ESTADO_DIR
-  ? path.resolve(process.env.BITACORA_ESTADO_DIR)
-  : path.join(os.homedir(), '.local/state/bitacora')
+    ? RUTAS.opencodeDb
+    : existsSync(RUTAS.openbotDb)
+      ? RUTAS.openbotDb
+      : RUTAS.opencodeDb
+const STATE_DIR = RUTAS.estadoDir
 const STATE_PATH = path.join(STATE_DIR, 'bots.json')
 const OPENBOT_CLI = '/run/current-system/sw/bin/openbot-cli'
 
