@@ -21,6 +21,6 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - name: Sintaxis
-        run: for f in scripts/*.mjs app.js inline.js; do node --check "$f"; done
+        run: for f in scripts/*.mjs web/app.js web/inline.js; do node --check "$f"; done
       - name: Tests
         run: node --test

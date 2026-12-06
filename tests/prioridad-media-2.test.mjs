@@ -193,7 +193,7 @@ describe('S7 · Cabeceras de seguridad', () => {
   })
 
   it('S7 · index.html no tiene <script> sin src ni atributos on*=', async () => {
-    const html = await readFile(path.join(PROJECT_ROOT, 'index.html'), 'utf8')
+    const html = await readFile(path.join(PROJECT_ROOT, 'web', 'index.html'), 'utf8')
     const scriptsSinSrc = html.match(/<script\b(?![^>]*\bsrc\s*=)[^>]*>/gi)
     assert.ok(!scriptsSinSrc || scriptsSinSrc.length === 0, `index.html no debe tener <script> sin src:\n${scriptsSinSrc}`)
     const manejadoresOn = html.match(/\son\w+\s*=/gi)
