@@ -179,11 +179,27 @@ de solo lectura: las casillas no se pueden marcar.
 
 ## Estructura
 
+El front son módulos ES sin bundler: `index.html` carga `app.js` y este importa el
+resto. Un módulo nuevo en `web/` hay que añadirlo a la lista blanca `MODULOS_WEB` de
+`scripts/serve.mjs`.
+
 ```
 web/
   index.html     la página
   styles.css     estilos y tema claro/oscuro
-  app.js         carga, filtros, vistas y marcado de casillas
+  app.js         punto de entrada: eventos, recarga y arranque
+  api.js         peticiones al servidor o al índice estático
+  estado.js      estado compartido y filtrado de notas
+  dom.js         elementos de la página, mensajes cortos y portapapeles
+  filtros.js     selectores de agente y proyecto, preferencias
+  marcado.js     marcado de casillas y estados, con deshacer
+  render-app.js  repinta pestañas, vista activa y cabecera
+  render-hoy.js  vista Hoy y resumen del día
+  render-resumenes.js vista Resúmenes
+  render-todo.js vista Todo
+  render-listas.js  vistas Pendientes y Completados
+  render-notas.js   HTML de notas, bloques y vacíos
+  util.js        utilidades de texto, fechas y notas
   inline.js      Markdown inline de las notas (código, énfasis, enlaces)
   fonts/         Big Shoulders Display y Schibsted Grotesk (woff2 + licencias)
 scripts/

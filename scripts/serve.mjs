@@ -22,6 +22,24 @@ if (
 }
 const RE_RUTA_NOTA = /^\/notas\/\d{4}-\d{2}-\d{2}\/[^/]+\.md$/
 
+// Lista blanca de los módulos ES de web/: un módulo nuevo se añade aquí.
+const MODULOS_WEB = new Set([
+  '/app.js',
+  '/api.js',
+  '/dom.js',
+  '/estado.js',
+  '/filtros.js',
+  '/inline.js',
+  '/marcado.js',
+  '/render-app.js',
+  '/render-hoy.js',
+  '/render-listas.js',
+  '/render-notas.js',
+  '/render-resumenes.js',
+  '/render-todo.js',
+  '/util.js',
+])
+
 const DIR_RESUMENES = path.join(RAIZ, 'resumenes')
 const RE_RESUMEN_DIA = /^\d{4}-\d{2}-\d{2}$/
 const RE_RESUMEN_SEMANA = /^(\d{4})-W(\d{2})$/
@@ -145,7 +163,7 @@ async function servirArchivo(res, absoluto) {
 
 function rutaEstaticaPermitida(pathname) {
   if (pathname === '/' || pathname === '/index.html') return true
-  if (pathname === '/styles.css' || pathname === '/app.js' || pathname === '/inline.js') return true
+  if (pathname === '/styles.css' || MODULOS_WEB.has(pathname)) return true
   if (pathname === '/notas/index.json') return true
   if (/^\/fonts\/[^/]+\.woff2$/.test(pathname)) return true
   return RE_RUTA_NOTA.test(pathname)
