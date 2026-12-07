@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { lstat, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
 import { writeSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,6 +22,45 @@ if (
 }
 const RE_RUTA_NOTA = /^\/notas\/\d{4}-\d{2}-\d{2}\/[^/]+\.md$/
 
+const DIR_RESUMENES = path.join(RAIZ, 'resumenes')
+const RE_RESUMEN_DIA = /^\d{4}-\d{2}-\d{2}$/
+const RE_RESUMEN_SEMANA = /^(\d{4})-W(\d{2})$/
+const RE_RESUMEN_MES = /^\d{4}-\d{2}$/
+
+function esFechaValida(fecha) {
+  if (!RE_RESUMEN_DIA.test(fecha)) return false
+  const [y, m, d] = fecha.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d
+}
+
+function esSemanaValida(periodo) {
+  const m = RE_RESUMEN_SEMANA.exec(periodo)
+  if (!m) return false
+  const year = Number(m[1])
+  const week = Number(m[2])
+  if (week < 1 || week > 53) return false
+  // Jueves de la semana ISO: determina a qué año pertenece la semana.
+  const cuatroEne = new Date(Date.UTC(year, 0, 4))
+  const dia = cuatroEne.getUTCDay() || 7
+  const lunes = new Date(Date.UTC(year, 0, 4 - (dia - 1)))
+  lunes.setUTCDate(lunes.getUTCDate() + (week - 1) * 7)
+  lunes.setUTCDate(lunes.getUTCDate() + 3)
+  return lunes.getUTCFullYear() === year
+}
+
+function esMesValido(periodo) {
+  if (!RE_RESUMEN_MES.test(periodo)) return false
+  const mes = Number(periodo.slice(5))
+  return mes >= 1 && mes <= 12
+}
+
+const TIPOS_RESUMEN = [
+  { tipo: 'dia', carpeta: 'dias', valido: esFechaValida },
+  { tipo: 'semana', carpeta: 'semanas', valido: esSemanaValida },
+  { tipo: 'mes', carpeta: 'meses', valido: esMesValido },
+]
+
 const TIPOS = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -39,6 +78,56 @@ function json(res, estado, datos) {
     'cache-control': 'no-store',
   })
   res.end(JSON.stringify(datos))
+}
+
+/**
+ * Devuelve el resumen más reciente de un tipo leyendo solo archivos regulares
+ * con nombre de periodo válido. Nunca sigue symlinks ni expone rutas.
+ */
+async function leerUltimoResumen({ tipo, carpeta, valido }) {
+  const dir = path.join(DIR_RESUMENES, carpeta)
+  try {
+    const infoDir = await lstat(dir)
+    if (!infoDir.isDirectory() || infoDir.isSymbolicLink()) return null
+  } catch {
+    return null
+  }
+
+  let entradas
+  try {
+    entradas = await readdir(dir, { withFileTypes: true })
+  } catch {
+    return null
+  }
+
+  const periodos = entradas
+    .filter((e) => e.isFile() && !e.isSymbolicLink() && e.name.endsWith('.md'))
+    .map((e) => e.name.slice(0, -3))
+    .filter((p) => valido(p))
+    .sort((a, b) => a.localeCompare(b))
+
+  const periodo = periodos.length ? periodos[periodos.length - 1] : null
+  if (!periodo) return null
+
+  const absoluto = path.join(dir, `${periodo}.md`)
+  // Revalidación tras readdir: el archivo puede haber cambiado.
+  try {
+    const info = await lstat(absoluto)
+    if (!info.isFile() || info.isSymbolicLink()) return null
+    const contenido = await readFile(absoluto, 'utf8')
+    return { tipo, periodo, contenido }
+  } catch {
+    return null
+  }
+}
+
+async function leerResumenes() {
+  const resumenes = []
+  for (const definicion of TIPOS_RESUMEN) {
+    const resumen = await leerUltimoResumen(definicion)
+    if (resumen) resumenes.push(resumen)
+  }
+  return resumenes
 }
 
 async function servirArchivo(res, absoluto) {
@@ -284,6 +373,10 @@ const servidor = createServer(async (req, res) => {
     if (pathname === '/api/notas') {
       const notas = await listarNotas()
       return json(res, 200, { generado: new Date().toISOString(), notas })
+    }
+
+    if (pathname === '/api/resumenes') {
+      return json(res, 200, { generado: new Date().toISOString(), resumenes: await leerResumenes() })
     }
 
     if (pathname === '/api/salud') {
