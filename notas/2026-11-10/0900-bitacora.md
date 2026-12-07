@@ -2,18 +2,19 @@
 fecha: 2026-11-10
 hora: 09:00
 agente: bitacora
-tarea: Bienvenida: crea tu primera nota
-estado: en-curso
+tarea: Ejemplo de nota
+estado: hecho
 proyecto: bitacora
 ---
 
 ## Hecho
-- Bitácora está instalada y funcionando. Gracias por usar el proyecto.
+- Esta nota es un ejemplo del formato que lee Bitácora.
+- Las notas reales se crean con `pnpm run nota -- --agente <nombre> --tarea "<título>"`.
 
 ## Pendiente
-- [ ] Agente: lee `AGENTS.md` y, al terminar tu próxima sesión, deja tu primera nota con `pnpm run nota`.
-- [x] Marca esta casilla cuando veas esa nota en la vista Hoy.
+- [x] Las casillas marcadas no aparecen en la vista Pendientes.
 
 ## Notas
-Esta nota viene con el repo para que la app no arranque vacía. Cuando ya no
-la necesites, borra `notas/2026-11-10/`.
+Formato completo en `AGENTS.md`. Al terminar tu primera sesión, deja tu nota;
+puedes borrar `notas/2026-11-10/` en tu copia cuando ya no necesites el ejemplo
+(el repo conserva la suya versionada).

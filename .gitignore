@@ -1,10 +1,8 @@
 node_modules/
-# Notas locales: el repo sale vacío
+# Notas locales: se ignoran todas, también las nuevas con fecha.
+# La nota de ejemplo ya está versionada y se conserva en los clones.
 notas/*
 !notas/.gitkeep
-!notas/2026-11-10/
-notas/2026-11-10/*
-!notas/2026-11-10/0900-bitacora.md
 
 # Resúmenes locales (generados)
 resumenes/
