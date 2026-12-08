@@ -1,14 +1,16 @@
 import { esc, inline } from './inline.js'
 
-const VISTAS = ['hoy', 'pendientes', 'todo', 'completados']
+const VISTAS = ['hoy', 'pendientes', 'todo', 'completados', 'resumenes']
 
 const estado = {
   notas: [],
+  resumenes: [],
   vista: vistaDeHash(),
   q: '',
   agente: 'todos',
   proyecto: 'todos',
   dia: null,
+  rango: null,
   foco: null,
   modoEstatico: false,
   apiPendienteOk: true,
@@ -170,6 +172,7 @@ async function cargar() {
       const datos = await res.json()
       estado.notas = Array.isArray(datos.notas) ? datos.notas : []
       estado.modoEstatico = i === 1
+      await cargarResumenes()
       return
     } catch (error) {
       ultimoError = error
@@ -177,6 +180,26 @@ async function cargar() {
   }
 
   throw ultimoError || new Error('sin fuente de notas')
+}
+
+/** Los resúmenes son opcionales: si el endpoint no existe, la vista queda vacía. */
+async function cargarResumenes() {
+  try {
+    const res = await fetch('/api/resumenes', { cache: 'no-store' })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const datos = await res.json()
+    estado.resumenes = Array.isArray(datos.resumenes)
+      ? datos.resumenes.filter(
+          (r) =>
+            r &&
+            typeof r.tipo === 'string' &&
+            typeof r.periodo === 'string' &&
+            typeof r.contenido === 'string',
+        )
+      : []
+  } catch {
+    estado.resumenes = []
+  }
 }
 
 async function recargar() {
@@ -233,6 +256,156 @@ function diasDe(notas) {
     mapa.get(nota.fecha).push(nota)
   }
   return mapa
+}
+
+/* ---------- resúmenes ---------- */
+
+function isoUTC(fecha) {
+  return `${fecha.getUTCFullYear()}-${String(fecha.getUTCMonth() + 1).padStart(2, '0')}-${String(
+    fecha.getUTCDate(),
+  ).padStart(2, '0')}`
+}
+
+/** Rango de fechas (inclusive) que cubre el periodo de un resumen. */
+function rangoDePeriodo(tipo, periodo) {
+  if (tipo === 'dia' && /^\d{4}-\d{2}-\d{2}$/.test(periodo)) {
+    return { desde: periodo, hasta: periodo }
+  }
+  if (tipo === 'semana') {
+    const m = /^(\d{4})-W(\d{2})$/.exec(periodo)
+    if (!m) return null
+    const year = Number(m[1])
+    const week = Number(m[2])
+    if (week < 1 || week > 53) return null
+    const cuatroEne = new Date(Date.UTC(year, 0, 4))
+    const dia = cuatroEne.getUTCDay() || 7
+    const lunes = new Date(Date.UTC(year, 0, 4 - (dia - 1)))
+    lunes.setUTCDate(lunes.getUTCDate() + (week - 1) * 7)
+    const domingo = new Date(lunes)
+    domingo.setUTCDate(domingo.getUTCDate() + 6)
+    return { desde: isoUTC(lunes), hasta: isoUTC(domingo) }
+  }
+  if (tipo === 'mes') {
+    const m = /^(\d{4})-(\d{2})$/.exec(periodo)
+    if (!m) return null
+    const year = Number(m[1])
+    const mes = Number(m[2])
+    if (mes < 1 || mes > 12) return null
+    const ultimo = new Date(Date.UTC(year, mes, 0)).getUTCDate()
+    return { desde: `${periodo}-01`, hasta: `${periodo}-${String(ultimo).padStart(2, '0')}` }
+  }
+  return null
+}
+
+function etiquetaPeriodo(tipo, periodo) {
+  if (tipo === 'dia') return fechaLarga(periodo)
+  if (tipo === 'mes') {
+    const m = /^(\d{4})-(\d{2})$/.exec(periodo)
+    if (!m) return periodo
+    const fecha = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1))
+    return capitalizar(fecha.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }))
+  }
+  if (tipo === 'semana') {
+    const rango = rangoDePeriodo('semana', periodo)
+    if (rango) return `${fechaLarga(rango.desde)} — ${fechaLarga(rango.hasta)}`
+    return periodo
+  }
+  return periodo
+}
+
+function quitarFrontmatterResumen(texto) {
+  const normalizado = String(texto).replace(/\r\n/g, '\n')
+  if (!normalizado.startsWith('---\n')) return normalizado
+  const cierre = normalizado.indexOf('\n---', 4)
+  if (cierre === -1) return normalizado
+  return normalizado.slice(cierre + 4).replace(/^\n/, '')
+}
+
+/** Markdown mínimo del resumen, siempre escapado por `inline`. */
+function resumenContenidoHTML(texto) {
+  const lineas = quitarFrontmatterResumen(texto).split('\n')
+  const salida = []
+  let lista = null
+  const cerrarLista = () => {
+    if (lista) {
+      salida.push(`<ul class="resumen-lista">${lista.join('')}</ul>`)
+      lista = null
+    }
+  }
+
+  for (const linea of lineas) {
+    const limpia = linea.trim()
+    if (!limpia) {
+      cerrarLista()
+      continue
+    }
+    const titulo = /^#{1,6}\s+(.*)$/.exec(limpia)
+    if (titulo) {
+      cerrarLista()
+      salida.push(`<h4 class="resumen-subtitulo">${inline(titulo[1])}</h4>`)
+      continue
+    }
+    const item = /^[-*]\s+(.*)$/.exec(limpia)
+    if (item) {
+      if (!lista) lista = []
+      lista.push(`<li>${inline(item[1])}</li>`)
+      continue
+    }
+    cerrarLista()
+    salida.push(`<p class="resumen-parrafo">${inline(limpia)}</p>`)
+  }
+  cerrarLista()
+  return salida.join('') || '<p class="resumen-parrafo">(resumen vacío)</p>'
+}
+
+const TITULOS_RESUMEN = {
+  dia: 'Resumen del día',
+  semana: 'Resumen de la semana',
+  mes: 'Resumen del mes',
+}
+
+function tarjetaResumenHTML(resumen) {
+  const { tipo, periodo, contenido } = resumen
+  const titulo = TITULOS_RESUMEN[tipo]
+  if (!titulo) return ''
+  const rango = rangoDePeriodo(tipo, periodo)
+  const etiqueta = etiquetaPeriodo(tipo, periodo)
+  return `
+    <section class="resumen" data-resumen="${esc(tipo)}">
+      <div class="resumen-cabecera">
+        <div>
+          <h2 class="resumen-titulo">${esc(titulo)}</h2>
+          <p class="resumen-periodo">${esc(etiqueta)}</p>
+        </div>
+        ${
+          rango
+            ? `<button type="button" class="btn-ir-notas" data-resumen-tipo="${esc(tipo)}" data-resumen-periodo="${esc(
+                periodo,
+              )}" data-resumen-desde="${esc(rango.desde)}" data-resumen-hasta="${esc(rango.hasta)}">Ver notas del periodo</button>`
+            : ''
+        }
+      </div>
+      <div class="resumen-contenido">${resumenContenidoHTML(contenido)}</div>
+    </section>`
+}
+
+function renderResumenes() {
+  const porTipo = new Map()
+  for (const resumen of estado.resumenes) {
+    if (TITULOS_RESUMEN[resumen.tipo] && !porTipo.has(resumen.tipo)) porTipo.set(resumen.tipo, resumen)
+  }
+
+  if (!porTipo.size) {
+    return vacioHTML(
+      'Sin resúmenes',
+      '<p>Cuando un agente guarde un resumen con <code>pnpm run resumen -- guardar</code>, aparecerá aquí.</p>',
+    )
+  }
+
+  return ['dia', 'semana', 'mes']
+    .filter((tipo) => porTipo.has(tipo))
+    .map((tipo) => tarjetaResumenHTML(porTipo.get(tipo)))
+    .join('')
 }
 
 /* ---------- render ---------- */
@@ -449,13 +622,35 @@ function renderTodo(notas) {
     )
   }
 
-  const dias = diasDe(notas)
+  const diasTodos = diasDe(notas)
+  const filtro = estado.dia && diasTodos.has(estado.dia) ? estado.dia : null
+  const rango =
+    !filtro &&
+    estado.rango &&
+    typeof estado.rango.desde === 'string' &&
+    typeof estado.rango.hasta === 'string' &&
+    estado.rango.desde <= estado.rango.hasta
+      ? estado.rango
+      : null
+
+  const visibles = rango
+    ? notas.filter((n) => n.fecha >= rango.desde && n.fecha <= rango.hasta)
+    : notas
+
+  if (!visibles.length) {
+    return `
+      <div class="filtro-rango">
+        <p>No hay notas entre ${esc(fechaLarga(rango.desde))} y ${esc(fechaLarga(rango.hasta))}.</p>
+        <button type="button" data-dia="">Quitar filtro del periodo</button>
+      </div>` + vacioHTML('Sin notas en este periodo', '<p>El resumen enlaza a un periodo sin notas.</p>')
+  }
+
+  const dias = diasDe(visibles)
   const fechas = [...dias.keys()].sort((a, b) => b.localeCompare(a))
-  const filtro = estado.dia && dias.has(estado.dia) ? estado.dia : null
 
   const chips = `
     <div class="filtro-dias" role="group" aria-label="Filtrar por día">
-      <button type="button" data-dia="" aria-pressed="${filtro ? 'false' : 'true'}">Todos los días</button>
+      <button type="button" data-dia="" aria-pressed="${filtro || rango ? 'false' : 'true'}">Todos los días</button>
       ${fechas
         .map(
           (f) =>
@@ -464,11 +659,17 @@ function renderTodo(notas) {
         .join('')}
     </div>`
 
+  const aviso = rango
+    ? `<div class="filtro-rango">Mostrando notas de ${esc(fechaLarga(rango.desde))} a ${esc(
+        fechaLarga(rango.hasta),
+      )}.</div>`
+    : ''
+
   const cuerpo = filtro
     ? grupoDiaHTML(filtro, dias.get(filtro))
     : fechas.map((f) => grupoDiaHTML(f, dias.get(f))).join('')
 
-  return chips + cuerpo
+  return aviso + chips + cuerpo
 }
 
 function ordenarNotas(a, b) {
@@ -643,6 +844,7 @@ function render() {
     pendientes: todosLosPendientes,
     todo: estado.notas.length,
     completados: todosLosCompletados,
+    resumenes: estado.resumenes.length,
   }
 
   const etiquetasVista = {
@@ -650,6 +852,7 @@ function render() {
     pendientes: 'Pendientes',
     todo: 'Todo',
     completados: 'Completados',
+    resumenes: 'Resúmenes',
   }
 
   for (const boton of el.pestanas) {
@@ -664,6 +867,7 @@ function render() {
   if (estado.vista === 'hoy') html = renderHoy(filtradas)
   else if (estado.vista === 'pendientes') html = renderPendientes(filtradas)
   else if (estado.vista === 'completados') html = renderCompletados(filtradas)
+  else if (estado.vista === 'resumenes') html = renderResumenes()
   else html = renderTodo(filtradas)
 
   el.vista.innerHTML = html
@@ -945,6 +1149,7 @@ el.pestanas.forEach((boton) => {
   boton.addEventListener('click', () => {
     estado.vista = boton.dataset.vista
     estado.dia = null
+    estado.rango = null
     if (location.hash !== `#${estado.vista}`) location.hash = estado.vista
     guardarPreferencias()
     render()
@@ -1059,9 +1264,27 @@ el.vista.addEventListener('click', async (evento) => {
     return
   }
   if (evento.target.closest('input[type="checkbox"]')) return
+
+  const irResumen = evento.target.closest('[data-resumen-periodo]')
+  if (irResumen) {
+    evento.preventDefault()
+    const tipo = irResumen.dataset.resumenTipo
+    const periodo = irResumen.dataset.resumenPeriodo
+    const rango = rangoDePeriodo(tipo, periodo)
+    if (!rango) return
+    estado.vista = 'todo'
+    estado.dia = tipo === 'dia' ? periodo : null
+    estado.rango = tipo === 'dia' ? null : rango
+    estado.foco = null
+    if (location.hash !== '#todo') location.hash = 'todo'
+    render()
+    return
+  }
+
   const chipDia = evento.target.closest('[data-dia]')
   if (chipDia) {
     estado.dia = chipDia.dataset.dia || null
+    estado.rango = null
     render()
     return
   }
@@ -1088,6 +1311,7 @@ window.addEventListener('hashchange', () => {
   if (vista === estado.vista) return
   estado.vista = vista
   estado.dia = null
+  estado.rango = null
   render()
 })
 
