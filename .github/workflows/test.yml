@@ -13,14 +13,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 22.5+ por node:sqlite (scripts/bots.mjs); 26 es la LTS actual.
+        # Node 22 latest includes node:sqlite without its experimental flag; also test Node 26.
         node: ['22', '26']
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
       - name: Sintaxis
-        run: for f in scripts/*.mjs web/app.js web/inline.js; do node --check "$f"; done
+        run: for f in scripts/*.mjs scripts/fuentes/*.mjs web/*.js; do node --check "$f"; done
       - name: Tests
-        run: node --test
+        run: pnpm run test
