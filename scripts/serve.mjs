@@ -1,12 +1,23 @@
 import { createServer } from 'node:http'
-import { lstat, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
+import { lstat, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises'
 import { writeSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DIR_NOTAS, RAIZ, leerNota, listarNotas } from './notes.mjs'
 
 const PROJECT_RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DIR_WEB = path.join(PROJECT_RAIZ, 'web')
+
+// Proyectos cuyos TODO.md se listan en Pendientes (solo lectura). La raíz por
+// defecto es ~/Projects; BITACORA_PROYECTOS solo se acepta si es absoluta.
+const PROYECTOS_RAIZ = (() => {
+  const override = typeof process.env.BITACORA_PROYECTOS === 'string'
+    ? process.env.BITACORA_PROYECTOS.trim()
+    : ''
+  if (override && path.isAbsolute(override)) return path.resolve(override)
+  return path.join(os.homedir(), 'Projects')
+})()
 
 const HOST = process.env.HOST || '127.0.0.1'
 const PORT_RAW = process.env.PORT
@@ -159,6 +170,75 @@ async function servirArchivo(res, absoluto) {
     'cache-control': ext === '.html' ? 'no-store' : 'no-cache',
   })
   res.end(cuerpo)
+}
+
+function rutaDentroDe(raiz, candidata) {
+  const relativa = path.relative(raiz, candidata)
+  return relativa !== '' && relativa !== '..' && !relativa.startsWith(`..${path.sep}`) && !path.isAbsolute(relativa)
+}
+
+/** Tareas abiertas (`[ ]`) y en curso (`[~]`) de un TODO.md, sin las de bloques de código. */
+function tareasAbiertasDe(texto) {
+  const tareas = []
+  let cerca = null
+
+  for (const linea of texto.split(/\r?\n/)) {
+    const fence = linea.match(/^\s*(`{3,}|~{3,})/)
+    if (cerca) {
+      if (fence && fence[1][0] === cerca.caracter && fence[1].length >= cerca.longitud) cerca = null
+      continue
+    }
+    if (fence) {
+      cerca = { caracter: fence[1][0], longitud: fence[1].length }
+      continue
+    }
+
+    const coincidencia = linea.match(/^\s*[-*+]\s+\[([ ~])\]\s+(.+?)\s*$/)
+    if (coincidencia) tareas.push({ texto: coincidencia[2] })
+  }
+
+  return tareas
+}
+
+/** Lee como máximo los TODO.md de primer nivel bajo la raíz, sin seguir enlaces simbólicos. */
+async function listarTareasDeProyectos() {
+  let raizReal
+  let entradas
+  try {
+    raizReal = await realpath(PROYECTOS_RAIZ)
+    entradas = await readdir(raizReal, { withFileTypes: true })
+  } catch {
+    return []
+  }
+
+  const proyectos = []
+
+  for (const entrada of entradas) {
+    if (!entrada.isDirectory() || entrada.isSymbolicLink()) continue
+
+    const rutaProyecto = path.join(raizReal, entrada.name)
+    try {
+      const infoProyecto = await lstat(rutaProyecto)
+      if (!infoProyecto.isDirectory() || infoProyecto.isSymbolicLink()) continue
+
+      const proyectoReal = await realpath(rutaProyecto)
+      if (path.dirname(proyectoReal) !== raizReal) continue
+
+      const rutaTodo = path.join(proyectoReal, 'TODO.md')
+      const infoTodo = await lstat(rutaTodo)
+      if (!infoTodo.isFile() || infoTodo.isSymbolicLink()) continue
+
+      const todoReal = await realpath(rutaTodo)
+      if (path.dirname(todoReal) !== proyectoReal || !rutaDentroDe(raizReal, todoReal)) continue
+
+      const tareas = tareasAbiertasDe(await readFile(todoReal, 'utf8'))
+      if (tareas.length) proyectos.push({ nombre: entrada.name, tareas })
+    } catch {
+      // Un proyecto inaccesible o con un TODO inválido no impide leer los demás.
+    }
+  }
+
+  return proyectos.sort((a, b) => a.nombre.localeCompare(b.nombre))
 }
 
 function rutaEstaticaPermitida(pathname) {
@@ -395,6 +475,10 @@ const servidor = createServer(async (req, res) => {
 
     if (pathname === '/api/resumenes') {
       return json(res, 200, { generado: new Date().toISOString(), resumenes: await leerResumenes() })
+    }
+
+    if (pathname === '/api/todos-proyectos') {
+      return json(res, 200, { proyectos: await listarTareasDeProyectos() })
     }
 
     if (pathname === '/api/salud') {

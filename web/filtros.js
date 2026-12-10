@@ -15,7 +15,11 @@ export function poblarAgentes() {
 }
 
 export function poblarProyectos() {
-  const proyectos = [...new Set(estado.notas.map((n) => n.proyecto).filter((p) => p && String(p).trim()))].sort()
+  const nombres = [
+    ...estado.notas.map((n) => n.proyecto),
+    ...estado.proyectosPendientes.map((p) => p.nombre),
+  ]
+  const proyectos = [...new Set(nombres.filter((p) => p && String(p).trim()))].sort()
   if (el.filtroProyecto) {
     if (proyectos.length === 0) {
       el.filtroProyecto.style.display = 'none'

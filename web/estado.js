@@ -7,6 +7,8 @@ export const VISTAS = ['hoy', 'pendientes', 'todo', 'completados', 'resumenes']
 export const estado = {
   notas: [],
   resumenes: [],
+  // Tareas abiertas/en curso de los TODO.md de proyectos; nunca se atribuyen a un agente.
+  proyectosPendientes: [],
   vista: vistaDeHash(),
   q: '',
   agente: 'todos',
@@ -54,4 +56,24 @@ export function puedeMarcarPendientes() {
   if (estado.modoEstatico) return false
   if (estado.apiPendienteOk === false) return false
   return true
+}
+
+/** Proyectos con pendientes externos visibles según la búsqueda y los filtros. */
+export function proyectosPendientesFiltrados() {
+  // Las tareas de TODO.md no tienen agente: se ocultan al filtrar por uno.
+  if (estado.agente !== 'todos') return []
+
+  const q = estado.q.trim().toLowerCase()
+  return estado.proyectosPendientes
+    .filter((proyecto) => proyecto && typeof proyecto.nombre === 'string' && Array.isArray(proyecto.tareas))
+    .filter((proyecto) => estado.proyecto === 'todos' || proyecto.nombre === estado.proyecto)
+    .map((proyecto) => ({
+      nombre: proyecto.nombre,
+      tareas: proyecto.tareas
+        .filter((tarea) => tarea && typeof tarea.texto === 'string')
+        .filter(
+          (tarea) => !q || proyecto.nombre.toLowerCase().includes(q) || tarea.texto.toLowerCase().includes(q),
+        ),
+    }))
+    .filter((proyecto) => proyecto.tareas.length > 0)
 }

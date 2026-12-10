@@ -12,7 +12,8 @@ ves qué se hizo, qué quedó pendiente y qué está bloqueado.
   cada una (hecho, en curso, bloqueado).
 - **Pendientes**: todas las casillas `- [ ]` abiertas de todos los días. Al pulsar
   una fila se abre su nota; al marcar la casilla se escribe `- [x]` en el `.md` y
-  aparece un aviso con **Deshacer**.
+  aparece un aviso con **Deshacer**. También lista, en solo lectura, las tareas
+  abiertas y en curso de los `TODO.md` de proyectos (`- [ ]` y `- [~]`).
 - **Completados**: el historial de casillas marcadas. Desmarcar una la devuelve a
   Pendientes.
 - **Todo**: todas las notas, de la más reciente a la más antigua, con filtro por día.
@@ -21,6 +22,25 @@ En todas las vistas: búsqueda en vivo (`/` para buscar, `Esc` para limpiar),
 filtros por agente y por proyecto, y tema claro u oscuro según tu sistema. En Hoy,
 **Copiar resumen** copia el resumen del día al portapapeles. Las notas con el
 formato incorrecto muestran un aviso.
+
+### Tareas de los proyectos
+
+En **Pendientes**, Bitácora lee el `TODO.md` de cada proyecto inmediato en
+`~/Projects` y muestra sus tareas abiertas (`- [ ]`) y en curso (`- [~]`) como solo
+lectura: no se marcan desde la app ni se atribuyen a un agente, pero participan en
+la búsqueda, el filtro de proyecto y el contador. Ignora los `TODO.md` dentro de
+bloques de código y no sigue enlaces simbólicos.
+
+La raíz se puede cambiar con la variable `BITACORA_PROYECTOS`, siempre con una ruta
+absoluta:
+
+```sh
+BITACORA_PROYECTOS=/ruta/a/mis/proyectos pnpm run dev
+```
+
+Si la raíz o un `TODO.md` no existen, la app sigue mostrando las notas con
+normalidad. En modo estático no hay endpoint de proyectos: las tareas de los
+`TODO.md` solo aparecen con el servidor local.
 
 ## Requisitos
 
@@ -203,7 +223,7 @@ web/
   inline.js      Markdown inline de las notas (código, énfasis, enlaces)
   fonts/         Big Shoulders Display y Schibsted Grotesk (woff2 + licencias)
 scripts/
-  serve.mjs      servidor local: sirve la app, /api/notas y /api/pendiente
+  serve.mjs      servidor local: sirve la app y las APIs de notas, pendientes y TODO.md
   notes.mjs      lee notas/ y parsea frontmatter y secciones
   nota.mjs       CLI para crear notas
   index.mjs      genera notas/index.json para el modo estático

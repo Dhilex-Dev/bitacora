@@ -838,6 +838,20 @@ select:hover {
   background: color-mix(in srgb, var(--superficie) 55%, transparent);
 }
 
+.pendiente-externo {
+  cursor: default;
+}
+
+.pendiente-externo:hover {
+  background: transparent;
+}
+
+.pendiente-externo .toque {
+  color: var(--texto-suave);
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
 .pendiente.hecho .texto-pendiente,
 .pendiente.saliendo .texto-pendiente {
   text-decoration: line-through;

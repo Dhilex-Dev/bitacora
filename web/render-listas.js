@@ -1,7 +1,7 @@
 /* Vistas Pendientes y Completados. */
 
 import { esc, inline } from './inline.js'
-import { estado, puedeMarcarPendientes } from './estado.js'
+import { estado, proyectosPendientesFiltrados, puedeMarcarPendientes } from './estado.js'
 import { vacioHTML } from './render-notas.js'
 import {
   capitalizar,
@@ -108,6 +108,32 @@ export function listaDiasHTML(filas, { tituloVacio, detalleVacio, unidad }) {
     .join('')
 }
 
+export function listaProyectosHTML(proyectos) {
+  return proyectos
+    .map(
+      (proyecto) => `
+        <section class="dia">
+          <div class="dia-cabecera">
+            <h2 class="dia-titulo">${esc(proyecto.nombre)}</h2>
+            <span class="contador">TODO.md · ${proyecto.tareas.length} tarea${proyecto.tareas.length === 1 ? '' : 's'}</span>
+          </div>
+          <ul class="lista-pendientes">
+            ${proyecto.tareas
+              .map(
+                (tarea) => `
+              <li class="pendiente pendiente-externo">
+                <span class="toque" aria-hidden="true">•</span>
+                <span class="texto-pendiente">${inline(tarea.texto)}</span>
+                <span class="origen"><span class="origen-parte">TODO.md · solo lectura</span></span>
+              </li>`,
+              )
+              .join('')}
+          </ul>
+        </section>`,
+    )
+    .join('')
+}
+
 export function renderPendientes(notas) {
   estado.marcasRecientes = estado.marcasRecientes.filter((m) => Date.now() - m.t < 1500)
   estado.marcasRecientesEstado = (estado.marcasRecientesEstado || []).filter((m) => Date.now() - m.t < 1500)
@@ -125,14 +151,16 @@ export function renderPendientes(notas) {
     if (nota) filas.push({ tipo: 'estado', nota: { ...nota, estado: 'hecho' }, saliendo: true })
   }
 
-  if (!filas.length) {
+  const proyectos = proyectosPendientesFiltrados()
+
+  if (!filas.length && !proyectos.length) {
     if (estado.q) {
       return vacioHTML('Sin resultados', '<p>Ningún pendiente coincide con la búsqueda.</p>')
     }
-    return vacioHTML('Sin pendientes', '<p>No hay tareas abiertas. Las tareas marcadas con <code>- [ ]</code> en las notas aparecerán aquí.</p>')
+    return vacioHTML('Sin pendientes', '<p>No hay tareas abiertas. Las tareas marcadas con <code>- [ ]</code> en las notas y los <code>TODO.md</code> de proyectos aparecerán aquí.</p>')
   }
 
-  return listaDiasHTML(filas, { unidad: 'pendiente' })
+  return listaProyectosHTML(proyectos) + (filas.length ? listaDiasHTML(filas, { unidad: 'pendiente' }) : '')
 }
 
 export function renderCompletados(notas) {

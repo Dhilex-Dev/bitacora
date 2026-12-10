@@ -14,7 +14,7 @@ export function render() {
   const todosLosPendientes = estado.notas.reduce(
     (n, nota) => n + pendientesDe(nota).length + (esNotaPendienteEstado(nota) ? 1 : 0),
     0,
-  )
+  ) + estado.proyectosPendientes.reduce((n, proyecto) => n + proyecto.tareas.length, 0)
   const todosLosCompletados = estado.notas.reduce(
     (n, nota) => n + completadosDe(nota).length + (esNotaCompletadaEstado(nota) ? 1 : 0),
     0,
