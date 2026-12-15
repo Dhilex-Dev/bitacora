@@ -44,7 +44,7 @@ normalidad. En modo estático no hay endpoint de proyectos: las tareas de los
 
 ## Requisitos
 
-- Node 22.5 o superior (`pnpm run bots` y los tests usan `node:sqlite`).
+- Node 22.13.0 o superior (`pnpm run bots` y los tests usan `node:sqlite`, disponible sin flag experimental desde Node 22.13.0).
 - pnpm (o cualquier gestor: no hay dependencias que instalar).
 
 ## Arrancar
@@ -233,7 +233,7 @@ scripts/
   programar.mjs    CLI para instalar, mostrar o desinstalar la programación
   resumen.mjs      material y guardado de los resúmenes
 tests/           tests con node:test (pnpm run test)
-.github/         CI: sintaxis y tests con Node 22 y 26
+.github/         CI: sintaxis y tests con Node 22.13.0 y 26
 notas/           una carpeta por día, un .md por nota
 docs/            captura del README
 ```
