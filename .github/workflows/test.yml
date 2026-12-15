@@ -13,8 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Node 22 latest includes node:sqlite without its experimental flag; also test Node 26.
-        node: ['22', '26']
+        # Verify the declared minimum, where node:sqlite is available without its experimental flag; also test Node 26.
+        node: ['22.13.0', '26']
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
